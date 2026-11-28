@@ -121,8 +121,9 @@ describe("scan → panel", () => {
     );
     expect(config.circuits[13]).toMatchObject({
       description: "Θερμοσίφωνας",
+      poles: "1P+N",
       curve: "C",
-      cable: "3x2.5",
+      cable: "3x4",
     });
     expect(config.circuits[14]).toMatchObject({
       description: "Κουζίνα",

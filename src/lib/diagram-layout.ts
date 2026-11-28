@@ -1,4 +1,9 @@
 export const CIRCUITS_PER_DIAGRAM_PAGE = 10;
+export const DIAGRAM_SINGLE_PAGE_MAX = 14;
+
+export function shouldPaginateDiagram(circuitCount: number): boolean {
+  return circuitCount > DIAGRAM_SINGLE_PAGE_MAX;
+}
 
 /** Keep each circuit sheet within its page capacity; an empty panel still gets one sheet. */
 export function paginateCircuitPages<T>(

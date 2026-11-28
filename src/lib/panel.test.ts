@@ -5,6 +5,8 @@ import {
   RCD_AMP_OPTIONS,
   defaultConfig,
   normalizeConfig,
+  normalizePlan,
+  normalizeRotation,
   runChecks,
   switchSupply,
   withPoles,
@@ -128,5 +130,37 @@ describe("normalizeConfig", () => {
     });
     expect(cfg).toMatchObject({ mainSwitch: 25, mainFuse: 25, rcdAmps: 25 });
     expect(runChecks(cfg!)).toEqual([]);
+  });
+});
+
+describe("normalizePlan / normalizeRotation", () => {
+  it("snaps rotations to 45-degree increments in [0, 315]", () => {
+    expect(normalizeRotation(undefined)).toBe(0);
+    expect(normalizeRotation(45)).toBe(45);
+    expect(normalizeRotation(47)).toBe(45);
+    expect(normalizeRotation(-45)).toBe(315);
+    expect(normalizeRotation(405)).toBe(45);
+  });
+
+  it("accepts all IEC 60617 symbol kinds and normalizes symbol rotation", () => {
+    const plan = normalizePlan({
+      rooms: [{ id: "r1", name: "Σαλόνι", x: 20, y: 30, wMeters: 4, hMeters: 3 }],
+      symbols: [
+        { id: "a", kind: "switch_double", x: 10, y: 20, circuitId: "c1", rotation: 135 },
+        { id: "b", kind: "switch_2way", x: 30, y: 40, circuitId: "c1", rotation: -90 },
+        { id: "c", kind: "pushbutton", x: 50, y: 60, circuitId: "c1" },
+        { id: "d", kind: "socket_double", x: 70, y: 80, circuitId: "c2", rotation: 180 },
+        { id: "e", kind: "socket_heavy", x: 90, y: 100, circuitId: "c2", rotation: 270 },
+        { id: "f", kind: "wall_light", x: 110, y: 120, circuitId: "c1", rotation: 360 },
+      ],
+    });
+    expect(plan.symbols.map((s) => [s.kind, s.rotation])).toEqual([
+      ["switch_double", 135],
+      ["switch_2way", 270],
+      ["pushbutton", 0],
+      ["socket_double", 180],
+      ["socket_heavy", 270],
+      ["wall_light", 0],
+    ]);
   });
 });

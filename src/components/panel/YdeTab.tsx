@@ -8,6 +8,9 @@ import {
   CheckCircle2,
   ChevronsUpDown,
   ClipboardCheck,
+  FileCheck2,
+  FileDown,
+  FileSpreadsheet,
   FileText,
   ImagePlus,
   Mic,
@@ -42,10 +45,21 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { KatagrafiDocument } from "@/components/yde/KatagrafiDocument";
 import { ProtocolDocument } from "@/components/yde/ProtocolDocument";
+import {
+  DeliveryReportDocument,
+  YdeDeclarationDocument,
+} from "@/components/yde/YdeFolderDocuments";
 import { useVoiceInput, parseVoiceProject } from "@/hooks/use-voice-input";
+import {
+  buildKatagrafiFromConfig,
+  resolveKatagrafiData,
+  type KatagrafiData,
+} from "@/lib/katagrafi";
 import { circuitCode } from "@/lib/panel";
 import { buildProtocolDoc } from "@/lib/protocol";
+import { downloadYdeDocx } from "@/lib/export-yde-docx";
 import type { PanelConfig } from "@/lib/panel";
 import {
   ALL_CHECKS,
@@ -182,10 +196,28 @@ export function YdeTab({ cfg, onChange }: Props) {
   const [installer, setInstaller] = useState<Installer>(emptyInstaller());
   const [ydeReady, setYdeReady] = useState(false);
   const [ydeSub, setYdeSub] = useState("form");
+  const [printBundleMode, setPrintBundleMode] = useState(false);
   const [installationUseOpen, setInstallationUseOpen] = useState(false);
   const [installationUseQuery, setInstallationUseQuery] = useState("");
   const stampFileRef = useRef<HTMLInputElement>(null);
   const signatureFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!printBundleMode) return;
+    const reset = () => setPrintBundleMode(false);
+    window.addEventListener("afterprint", reset);
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        window.print();
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+      window.removeEventListener("afterprint", reset);
+    };
+  }, [printBundleMode]);
 
   // Load installer details from storage once.
   useEffect(() => {
@@ -352,11 +384,30 @@ export function YdeTab({ cfg, onChange }: Props) {
     });
   };
 
+  const updateKatagrafi = (next: KatagrafiData) => {
+    setYde({ katagrafi: next });
+  };
+
+  const addKatagrafiRoom = () => {
+    const current = resolveKatagrafiData(cfg);
+    const id = `kr-${Date.now()}`;
+    const next: KatagrafiData = {
+      rooms: [...current.rooms, { id, name: `Χώρος ${current.rooms.length + 1}` }],
+      rows: current.rows.map((r) => ({ ...r, counts: { ...r.counts, [id]: 0 } })),
+    };
+    updateKatagrafi(next);
+  };
+
+  const syncKatagrafiFromPlan = () => {
+    updateKatagrafi(buildKatagrafiFromConfig(cfg));
+    toast.success("Η Καταγραφή Στοιχείων ΕΗΕ συγχρονίστηκε από την Κάτοψη 2D & τον πίνακα.");
+  };
+
   return (
     <div className="flex h-full flex-col">
       <Tabs value={ydeSub} onValueChange={setYdeSub} className="flex h-full flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5 print:hidden">
-          <TabsList>
+          <TabsList className="flex-wrap">
             <TabsTrigger value="form">
               <ClipboardCheck className="h-4 w-4" />
               <span className="hidden sm:inline">Στοιχεία Εγκατάστασης</span>
@@ -367,13 +418,23 @@ export function YdeTab({ cfg, onChange }: Props) {
               <span className="hidden sm:inline">Ηλεκτρολόγος</span>
               <span className="sm:hidden">Εγκαταστάτης</span>
             </TabsTrigger>
+            <TabsTrigger value="yde_decl">
+              <FileCheck2 className="h-4 w-4" />
+              <span className="hidden md:inline">ΥΔΕ &amp; Έκθεση Παράδοσης</span>
+              <span className="md:hidden">ΥΔΕ &amp; Παράδοση</span>
+            </TabsTrigger>
             <TabsTrigger value="protocol">
               <FileText className="h-4 w-4" />
               <span className="hidden sm:inline">Πρωτόκολλο Ελέγχου</span>
               <span className="sm:hidden">Πρωτόκολλο</span>
             </TabsTrigger>
+            <TabsTrigger value="katagrafi">
+              <FileSpreadsheet className="h-4 w-4" />
+              <span className="hidden md:inline">Καταγραφή Στοιχείων ΕΗΕ</span>
+              <span className="md:hidden">Καταγραφή ΕΗΕ</span>
+            </TabsTrigger>
           </TabsList>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             {voice.error && (
               <span className="hidden text-[11px] text-destructive sm:inline">{voice.error}</span>
             )}
@@ -407,14 +468,40 @@ export function YdeTab({ cfg, onChange }: Props) {
               <RefreshCw className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Τυπικές τιμές</span>
             </Button>
-            <Button size="sm" onClick={() => window.print()}>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={async () => {
+                try {
+                  await downloadYdeDocx(cfg, installer);
+                  toast.success("Το αρχείο Word (.docx) του φακέλου ΥΔΕ εξήχθη.");
+                } catch {
+                  toast.error("Αποτυχία δημιουργίας αρχείου Word (.docx).");
+                }
+              }}
+              title="Εξαγωγή ΥΔΕ, Έκθεσης Παράδοσης, Πρωτοκόλλου και Καταγραφής ΕΗΕ σε Word (.docx)"
+            >
+              <FileDown className="h-3.5 w-3.5" />
+              Εξαγωγή σε Word (.docx)
+            </Button>
+            <Button
+              variant="default"
+              size="sm"
+              onClick={() => setPrintBundleMode(true)}
+              title="Εκτύπωση Όλου του Φακέλου ΥΔΕ σε ενιαίο PDF Α4"
+            >
               <Printer className="h-3.5 w-3.5" />
-              Εκτύπωση
+              Εκτύπωση Όλου του Φακέλου ΥΔΕ (PDF)
             </Button>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 lg:overflow-y-auto print:overflow-visible print:p-0">
+        <div
+          className={cn(
+            "flex-1 overflow-y-auto p-5 lg:overflow-y-auto print:overflow-visible print:p-0",
+            printBundleMode && "print:hidden",
+          )}
+        >
           <TabsContent value="form" className="mt-0">
             <div className="mx-auto max-w-3xl space-y-6">
               {TYPICAL_VALUES_LABEL}
@@ -1306,6 +1393,26 @@ export function YdeTab({ cfg, onChange }: Props) {
             </div>
           </TabsContent>
 
+          <TabsContent value="yde_decl" className="mt-0">
+            <div className="mx-auto max-w-[210mm] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-electric/30 bg-electric-soft/50 px-4 py-2.5 text-sm print:hidden">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-electric-ink" />
+                  Υπεύθυνη Δήλωση Εγκαταστάτη (ΥΔΕ) &amp; Έκθεση Παράδοσης Ηλεκτρικής Εγκατάστασης
+                  (Α4).
+                </span>
+                <Button size="sm" onClick={() => window.print()}>
+                  <Printer className="h-4 w-4" />
+                  Εκτύπωση (PDF)
+                </Button>
+              </div>
+              <div className="protocol-bundle space-y-6 print:space-y-0">
+                <YdeDeclarationDocument cfg={cfg} installer={installer} />
+                <DeliveryReportDocument cfg={cfg} installer={installer} />
+              </div>
+            </div>
+          </TabsContent>
+
           <TabsContent value="protocol" className="mt-0">
             <div className="mx-auto max-w-3xl space-y-4">
               <div className="flex items-center gap-2 rounded-md border border-electric/30 bg-electric-soft/50 px-4 py-2.5 text-sm print:hidden">
@@ -1333,7 +1440,53 @@ export function YdeTab({ cfg, onChange }: Props) {
               />
             </div>
           </TabsContent>
+
+          <TabsContent value="katagrafi" className="mt-0">
+            <div className="mx-auto max-w-[210mm] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-electric/30 bg-electric-soft/50 px-4 py-2.5 text-xs print:hidden">
+                <span className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-electric-ink" />
+                  Όλα τα ονόματα χώρων, οι ποσότητες και οι συντελεστές επεξεργάζονται απευθείας
+                  πάνω στο έντυπο Α4.
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button size="sm" variant="outline" onClick={syncKatagrafiFromPlan}>
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    Συγχρονισμός από Κάτοψη 2D &amp; Πίνακα
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={addKatagrafiRoom}>
+                    <Plus className="h-3.5 w-3.5" />
+                    Προσθήκη χώρου
+                  </Button>
+                  <Button size="sm" onClick={() => window.print()}>
+                    <Printer className="h-3.5 w-3.5" />
+                    Εκτύπωση Καταγραφής (PDF)
+                  </Button>
+                </div>
+              </div>
+              <KatagrafiDocument cfg={cfg} installer={installer} onChangeData={updateKatagrafi} />
+            </div>
+          </TabsContent>
         </div>
+
+        {/* Ενιαίος φάκελος εκτύπωσης PDF (ΥΔΕ, Έκθεση Παράδοσης, Πρωτόκολλο Ελέγχου, Καταγραφή Στοιχείων ΕΗΕ) */}
+        {printBundleMode && (
+          <div className="protocol-bundle hidden print:block print:space-y-0">
+            <YdeDeclarationDocument cfg={cfg} installer={installer} />
+            <DeliveryReportDocument cfg={cfg} installer={installer} />
+            <ProtocolDocument
+              doc={protocolDoc}
+              onOwnerRoleChange={(ownerRole) => setYde({ ownerRole })}
+              onCheckKindChange={(checkKind) => setYde({ checkKind })}
+              onNetworkChange={(network) => setYde({ network })}
+              onCheckChange={updateCheck}
+              onEarthTypeChange={(earthType) => setYde({ earthType })}
+              onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
+              onConclusionChange={(conclusion) => setYde({ conclusion })}
+            />
+            <KatagrafiDocument cfg={cfg} installer={installer} readOnly />
+          </div>
+        )}
       </Tabs>
     </div>
   );

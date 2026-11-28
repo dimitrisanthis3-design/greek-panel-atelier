@@ -28,18 +28,44 @@ export interface CustomItem {
 }
 
 export type PlanSymbolKind =
-  "panel" | "light" | "switch" | "socket" | "cooker" | "heater" | "ac" | "earth";
+  | "panel"
+  | "light"
+  | "wall_light"
+  | "switch"
+  | "switch_double"
+  | "switch_2way"
+  | "pushbutton"
+  | "socket"
+  | "socket_double"
+  | "socket_heavy"
+  | "cooker"
+  | "heater"
+  | "ac"
+  | "earth";
 
 export const PLAN_SYMBOL_KINDS: PlanSymbolKind[] = [
   "panel",
   "light",
+  "wall_light",
   "switch",
+  "switch_double",
+  "switch_2way",
+  "pushbutton",
   "socket",
+  "socket_double",
+  "socket_heavy",
   "cooker",
   "heater",
   "ac",
   "earth",
 ];
+
+/** Snap any angle to a clockwise 45-degree step in [0, 315]. */
+export function normalizeRotation(deg: unknown): number {
+  const n = typeof deg === "number" && Number.isFinite(deg) ? deg : 0;
+  const snapped = Math.round(n / 45) * 45;
+  return ((snapped % 360) + 360) % 360;
+}
 
 /** A room outline on the floor plan: top-left corner in canvas units plus size in metres. */
 export interface PlanRoom {
@@ -58,6 +84,8 @@ export interface PlanSymbol {
   x: number;
   y: number;
   circuitId: string;
+  /** Clockwise rotation in degrees (45° steps: 0, 45, 90, ..., 315). */
+  rotation?: number;
 }
 
 /** The 2D floor plan (κάτοψη): draggable rooms and electrical symbols. */
@@ -273,14 +301,14 @@ export function defaultPlan(): PlanData {
       { id: "rm3", name: "Λουτρό", x: 360, y: 240, wMeters: 2.5, hMeters: 2 },
     ],
     symbols: [
-      { id: "s1", kind: "panel", x: 85, y: 120, circuitId: "" },
-      { id: "s2", kind: "light", x: 210, y: 180, circuitId: "c1" },
-      { id: "s3", kind: "switch", x: 85, y: 260, circuitId: "c1" },
-      { id: "s4", kind: "socket", x: 180, y: 80, circuitId: "c2" },
-      { id: "s5", kind: "cooker", x: 320, y: 100, circuitId: "c3" },
-      { id: "s6", kind: "light", x: 465, y: 150, circuitId: "c1" },
-      { id: "s7", kind: "socket", x: 540, y: 120, circuitId: "c2" },
-      { id: "s8", kind: "heater", x: 435, y: 290, circuitId: "c4" },
+      { id: "s1", kind: "panel", x: 75, y: 120, circuitId: "", rotation: 90 },
+      { id: "s2", kind: "light", x: 210, y: 180, circuitId: "c1", rotation: 0 },
+      { id: "s3", kind: "switch", x: 85, y: 260, circuitId: "c1", rotation: 0 },
+      { id: "s4", kind: "socket", x: 180, y: 74, circuitId: "c2", rotation: 180 },
+      { id: "s5", kind: "cooker", x: 320, y: 100, circuitId: "c3", rotation: 0 },
+      { id: "s6", kind: "light", x: 465, y: 150, circuitId: "c1", rotation: 0 },
+      { id: "s7", kind: "socket", x: 556, y: 120, circuitId: "c2", rotation: 270 },
+      { id: "s8", kind: "heater", x: 435, y: 290, circuitId: "c4", rotation: 0 },
     ],
   };
 }
@@ -334,11 +362,11 @@ export function defaultConfig(): PanelConfig {
       },
       {
         id: "c4",
-        poles: "1P",
+        poles: "1P+N",
         amps: 20,
         curve: "C",
         description: "Θερμοσίφωνας",
-        cable: "3x2.5",
+        cable: "3x4",
         phase: "L",
       },
       {
@@ -453,6 +481,7 @@ export function normalizePlan(raw: unknown): PlanData {
       x: Math.round(clampNum(s["x"], -2000, 4000, 0)),
       y: Math.round(clampNum(s["y"], -2000, 4000, 0)),
       circuitId: str(s["circuitId"], ""),
+      rotation: normalizeRotation(s["rotation"]),
     }));
   return { rooms, symbols };
 }

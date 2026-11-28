@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { paginateCircuitPages } from "./diagram-layout";
+import { paginateCircuitPages, shouldPaginateDiagram } from "./diagram-layout";
 
 describe("paginateCircuitPages", () => {
   it.each([
@@ -16,5 +16,10 @@ describe("paginateCircuitPages", () => {
     expect(pages).toHaveLength(expectedPages);
     expect(pages.every((page) => page.length <= 10)).toBe(true);
     expect(pages.flat()).toHaveLength(count);
+  });
+
+  it("paginates diagrams with more than 14 circuits", () => {
+    expect(shouldPaginateDiagram(14)).toBe(false);
+    expect(shouldPaginateDiagram(15)).toBe(true);
   });
 });

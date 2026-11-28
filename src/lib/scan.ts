@@ -95,7 +95,7 @@ export const VOICE_SCAN_PROMPT = `Είσαι έμπειρος Έλληνας η�
 - Σε τριφασικό πίνακα χρησιμοποίησε rcdPoles "4P". Οι μονοφασικές γραμμές θα κατανεμηθούν αυτόματα στις L1, L2, L3 από την εφαρμογή.
 - Γραμμές 6A ή 10A: curve "B", cableSection "1.5", περιγραφή "Φωτισμός".
 - Γραμμές 16A: curve "C", cableSection "2.5", περιγραφή "Ρευματοδότες".
-- Θερμοσίφωνας 20A: poles "1P" ή "1P+N" όταν δηλώνεται, curve "C", cableSection "2.5" (ή "4" αν αναφέρεται).
+- Θερμοσίφωνας 20A: poles "1P+N", curve "C", cableSection "4".
 - Κουζίνα 25A: poles "1P+N", curve "C", cableSection "4".
 Μην εφευρίσκεις πλήθος γραμμών ή συγκεκριμένες τιμές που δεν προκύπτουν από την περιγραφή. Για άγνωστα στοιχεία βάλε null. Μην προσθέτεις γενικό διακόπτη, γενική ασφάλεια ή ρελέ στα circuits.
 Περιγραφή χρήστη:
@@ -208,16 +208,16 @@ export function applyVoiceDefaults(scan: ScanResult, description: string): ScanR
           : amps === 16
             ? "2.5"
             : amps === 20 && isHeater
-              ? "2.5"
+              ? "4"
               : amps === 25 && isCooker
                 ? "4"
                 : amps === null
                   ? null
                   : sectionForAmps(amps);
-      const heaterCable = normalizeSection(circuit.cableSection) === "4" ? "4" : "2.5";
+      const heaterCable = normalizeSection(circuit.cableSection) === "4" ? "4" : "4";
       return {
         ...circuit,
-        poles: amps === 25 && isCooker ? "1P+N" : circuit.poles,
+        poles: (amps === 25 && isCooker) || (amps === 20 && isHeater) ? "1P+N" : circuit.poles,
         curve:
           amps === 6 || amps === 10
             ? "B"
@@ -315,7 +315,7 @@ export function applyScan(scan: ScanResult, base: PanelConfig, newId: () => stri
     const label = `Γραμμή ${i + 1}`;
     const a = snap(label, c.amps, CIRCUIT_AMP_OPTIONS, 16);
     const descriptionBase = circuitNames[i] ?? "Γραμμή";
-    let poles: Poles = c.poles ?? (a === 25 && /κουζ|εστία/i.test(descriptionBase) ? "1P+N" : "1P");
+    let poles: Poles = c.poles ?? ((a === 25 && /κουζ|εστία/i.test(descriptionBase)) || (a === 20 && /θερμοσιφ/i.test(descriptionBase)) ? "1P+N" : "1P");
     if (poles === "3P" && supply === "mono") {
       poles = "1P+N";
       adjustments.push(`${label}: τριπολική σε μονοφασική παροχή, ορίστηκε 1P+N.`);
@@ -327,7 +327,7 @@ export function applyScan(scan: ScanResult, base: PanelConfig, newId: () => stri
         ? `${descriptionBase} ${index}`
         : (c.description ?? descriptionBase);
     const curve: Curve = c.curve ?? (a <= 10 ? "B" : "C");
-    const section = normalizeSection(c.cableSection) ?? sectionForAmps(a);
+    const section = normalizeSection(c.cableSection) ?? (a === 20 && /θερμοσιφ/i.test(descriptionBase) ? "4" : sectionForAmps(a));
     const cores = poles === "3P" ? "5" : "3";
     return {
       id: newId(),

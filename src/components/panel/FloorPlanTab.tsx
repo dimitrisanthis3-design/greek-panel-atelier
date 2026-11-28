@@ -6,14 +6,18 @@ import {
   MousePointer2,
   Plus,
   Printer,
+  Redo2,
   RefreshCw,
+  RotateCcw,
+  RotateCw,
   Ruler,
   Scale,
   Trash2,
+  Undo2,
   Wand2,
   Zap,
 } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,13 +30,24 @@ import {
 } from "@/lib/electrical-calc";
 import {
   circuitCode,
+  normalizeRotation,
   PLAN_PX_PER_METER,
   PLAN_SYMBOL_KINDS,
   type PanelConfig,
+  type PlanData,
   type PlanRoom,
   type PlanSymbol,
   type PlanSymbolKind,
 } from "@/lib/panel";
+import {
+  EMPTY_PLAN_HISTORY,
+  plansEqual,
+  recordPlanHistory,
+  rotatePlanSymbol,
+  stepRedoPlan,
+  stepUndoPlan,
+  type PlanHistoryState,
+} from "@/lib/plan-history";
 import type { Room } from "@/lib/yde";
 import { cn } from "@/lib/utils";
 
@@ -42,18 +57,50 @@ interface Props {
 }
 
 const SYMBOL_LABELS: Record<PlanSymbolKind, string> = {
-  panel: "Γενικός Πίνακας (ΓΠ)",
+  panel: "Ηλ. Πίνακας (ΓΠ)",
   light: "Φωτιστικό Οροφής",
-  switch: "Διακόπτης Απλός",
+  wall_light: "Απλίκα (Τοίχου)",
+  switch: "Απλός Διακόπτης",
+  switch_double: "Διπλός / Κομμιτατέρ",
+  switch_2way: "Διακόπτης Αλέ-Ρετούρ",
+  pushbutton: "Μπουτόν",
   socket: "Ρευματοδότης Σούκο",
+  socket_double: "Διπλός Ρευματοδότης",
+  socket_heavy: "Ενισχυμένος Ρευματοδότης",
   cooker: "Ηλ. Κουζίνα",
   heater: "Θερμοσίφωνας",
   ac: "Κλιματιστικό (A/C)",
   earth: "Γείωση",
 };
 
+const SWITCH_KINDS = new Set<PlanSymbolKind>([
+  "switch",
+  "switch_double",
+  "switch_2way",
+  "pushbutton",
+]);
+
+const LIGHT_KINDS = new Set<PlanSymbolKind>(["light", "wall_light"]);
+
+const LEGEND_LABELS: Record<PlanSymbolKind, string> = {
+  panel: "ΗΛΕΚΤΡΙΚΟΣ ΠΙΝΑΚΑΣ (Γ.Π.)",
+  light: "ΦΩΤΙΣΤΙΚΟ ΣΗΜΕΙΟ ΟΡΟΦΗΣ",
+  wall_light: "ΦΩΤΙΣΤΙΚΟ ΤΟΙΧΟΥ (ΑΠΛΙΚΑ)",
+  switch: "ΔΙΑΚΟΠΤΗΣ ΑΠΛΟΣ",
+  switch_double: "ΔΙΑΚΟΠΤΗΣ ΚΟΜΜΙΤΑΤΕΡ",
+  switch_2way: "ΔΙΑΚΟΠΤΗΣ ΑΛΕ-ΡΕΤΟΥΡ",
+  pushbutton: "ΜΠΟΥΤΟΝ",
+  socket: "ΡΕΥΜΑΤΟΔΟΤΗΣ ΣΟΥΚΟ",
+  socket_double: "ΔΙΠΛΟΣ ΡΕΥΜΑΤΟΔΟΤΗΣ",
+  socket_heavy: "ΕΝΙΣΧΥΜΕΝΟΣ ΡΕΥΜΑΤΟΔΟΤΗΣ",
+  cooker: "ΗΛΕΚΤΡΙΚΗ ΚΟΥΖΙΝΑ",
+  heater: "ΗΛΕΚΤΡΙΚΟΣ ΘΕΡΜΟΣΙΦΩΝΑΣ",
+  ac: "ΚΛΙΜΑΤΙΣΤΙΚΟ (A/C)",
+  earth: "ΓΕΙΩΣΗ ΕΓΚΑΤΑΣΤΑΣΗΣ",
+};
+
 const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50];
-const CANVAS_W = 950;
+const CANVAS_W = 1190;
 const CANVAS_H = 620;
 
 interface DragState {
@@ -61,6 +108,444 @@ interface DragState {
   id: string;
   offsetX: number;
   offsetY: number;
+  initialPlan: PlanData;
+  moved: boolean;
+}
+
+/**
+ * Official IEC 60617 architectural/installation symbol glyph centered at (0, 0).
+ * Uses plain SVG presentation attributes and Arial so exported SVGs open standalone in CAD.
+ */
+function PlanSymbolGlyph({
+  kind,
+  stroke = "#0f172a",
+  fillBg = "#ffffff",
+}: {
+  kind: PlanSymbolKind;
+  stroke?: string;
+  fillBg?: string;
+}) {
+  switch (kind) {
+    case "panel":
+      // IEC 60617 / ΥΔΕ — Ηλεκτρικός Πίνακας (ορθογώνιο διαγώνια χωρισμένο μαύρο/λευκό + αναμονές κορυφής)
+      return (
+        <>
+          <line
+            x1="-8"
+            y1="-6"
+            x2="-8"
+            y2="-11"
+            stroke={stroke}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <line
+            x1="8"
+            y1="-6"
+            x2="8"
+            y2="-11"
+            stroke={stroke}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <polygon points="-18,-6 18,6 -18,6" fill={fillBg} />
+          <polygon points="-18,-6 18,-6 18,6" fill={stroke} />
+          <rect
+            x="-18"
+            y="-6"
+            width="36"
+            height="12"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.6"
+          />
+        </>
+      );
+    case "light":
+      // IEC 60617 S00865 / S00974 — Ceiling luminaire (circle with cross)
+      return (
+        <>
+          <circle cx="0" cy="0" r="8.5" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <line
+            x1="-6"
+            y1="-6"
+            x2="6"
+            y2="6"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="6"
+            y1="-6"
+            x2="-6"
+            y2="6"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "wall_light":
+      // IEC 60617 S00975 — Wall-mounted luminaire (wall base + stem + luminaire)
+      return (
+        <>
+          <line
+            x1="-9"
+            y1="9"
+            x2="9"
+            y2="9"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="0"
+            y1="9"
+            x2="0"
+            y2="2"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <circle cx="0" cy="-5" r="7" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <line
+            x1="-4.9"
+            y1="-9.9"
+            x2="4.9"
+            y2="-0.1"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="4.9"
+            y1="-9.9"
+            x2="-4.9"
+            y2="-0.1"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "switch":
+      // IEC 60617 S00946 — One-pole switch (circle + hooked stem)
+      return (
+        <>
+          <circle cx="0" cy="0" r="4.5" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <path
+            d="M 3.2 -3.2 L 11.5 -11.5 L 14.5 -8.5"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case "switch_double":
+      // IEC 60617 S00948 — Series / commutator switch (two hooked stems)
+      return (
+        <>
+          <circle cx="0" cy="0" r="4.5" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <path
+            d="M 3.2 -3.2 L 11 -11 L 14 -8"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M -3.2 -3.2 L -11 -11 L -14 -8"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case "switch_2way":
+      // IEC 60617 S00949 — Two-way switch (two opposite hooked stems)
+      return (
+        <>
+          <circle cx="0" cy="0" r="4.5" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <path
+            d="M 3.2 -3.2 L 11.5 -11.5 L 14.5 -8.5"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M -3.2 3.2 L -11.5 11.5 L -14.5 8.5"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case "pushbutton":
+      // IEC 60617 S00953 — Push-button (circle with filled inner dot)
+      return (
+        <>
+          <circle cx="0" cy="0" r="6" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <circle cx="0" cy="0" r="2.4" fill={stroke} />
+        </>
+      );
+    case "socket":
+      // IEC 60617 S00965 — Socket outlet with protective contact (Schuko)
+      return (
+        <>
+          <line
+            x1="-10"
+            y1="4"
+            x2="10"
+            y2="4"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <path d="M -8 4 A 8 8 0 0 1 8 4" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <line
+            x1="0"
+            y1="-4"
+            x2="0"
+            y2="-12"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "socket_double":
+      // IEC 60617 S00966 — Multiple (double) socket outlet with protective contact
+      return (
+        <>
+          <line
+            x1="-11"
+            y1="4"
+            x2="11"
+            y2="4"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <path
+            d="M -8.5 4 A 8.5 8.5 0 0 1 8.5 4"
+            fill={fillBg}
+            stroke={stroke}
+            strokeWidth="1.8"
+          />
+          <line
+            x1="-3.5"
+            y1="-3.7"
+            x2="-6.5"
+            y2="-12"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="3.5"
+            y1="-3.7"
+            x2="6.5"
+            y2="-12"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "socket_heavy":
+      // IEC 60617 — Heavy-duty / dedicated power socket outlet (filled semicircle + cross-tick)
+      return (
+        <>
+          <line
+            x1="-11"
+            y1="4"
+            x2="11"
+            y2="4"
+            stroke={stroke}
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <path
+            d="M -8.5 4 A 8.5 8.5 0 0 1 8.5 4 Z"
+            fill={stroke}
+            stroke={stroke}
+            strokeWidth="1.8"
+          />
+          <line
+            x1="0"
+            y1="-4.5"
+            x2="0"
+            y2="-13"
+            stroke={stroke}
+            strokeWidth="2.2"
+            strokeLinecap="round"
+          />
+          <line
+            x1="-3.5"
+            y1="-9.5"
+            x2="3.5"
+            y2="-9.5"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "cooker":
+      // ΥΔΕ / IEC 60617 — Ηλεκτρική Κουζίνα (τετράγωνο με 4 εστίες και γραμμή σύνδεσης στον τοίχο)
+      return (
+        <>
+          <line
+            x1="-8"
+            y1="12"
+            x2="8"
+            y2="12"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="0"
+            y1="8"
+            x2="0"
+            y2="12"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <rect
+            x="-10"
+            y="-12"
+            width="20"
+            height="20"
+            fill={fillBg}
+            stroke={stroke}
+            strokeWidth="1.8"
+          />
+          <circle cx="-4.5" cy="-6.5" r="2.4" fill="none" stroke={stroke} strokeWidth="1.5" />
+          <circle cx="4.5" cy="-6.5" r="2.4" fill="none" stroke={stroke} strokeWidth="1.5" />
+          <circle cx="-4.5" cy="2.5" r="2.4" fill="none" stroke={stroke} strokeWidth="1.5" />
+          <circle cx="4.5" cy="2.5" r="2.4" fill="none" stroke={stroke} strokeWidth="1.5" />
+        </>
+      );
+    case "heater":
+      // ΥΔΕ / IEC 60617 — Ηλεκτρικός Θερμοσίφωνας (κύκλος με ημιτονοειδές τόξο αντίστασης & γραμμή παροχής/διπολικού)
+      return (
+        <>
+          <line
+            x1="-8"
+            y1="12"
+            x2="8"
+            y2="12"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="0"
+            y1="7"
+            x2="0"
+            y2="12"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="-3.5"
+            y1="9.5"
+            x2="3.5"
+            y2="9.5"
+            stroke={stroke}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          <circle cx="0" cy="-1" r="8" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <path
+            d="M -5.5 -1 Q -2.75 -5.5 0 -1 T 5.5 -1"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+    case "ac":
+      return (
+        <>
+          <rect
+            x="-13"
+            y="-8"
+            width="26"
+            height="16"
+            fill={fillBg}
+            stroke={stroke}
+            strokeWidth="1.8"
+          />
+          <text
+            y="3"
+            textAnchor="middle"
+            fontSize="8.5"
+            fontWeight="bold"
+            fontFamily="Arial"
+            fill={stroke}
+          >
+            A/C
+          </text>
+        </>
+      );
+    case "earth":
+      // IEC 60617 S00199 — Earth (general)
+      return (
+        <>
+          <line
+            x1="0"
+            y1="-10"
+            x2="0"
+            y2="1"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="-9"
+            y1="1"
+            x2="9"
+            y2="1"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="-5.5"
+            y1="5"
+            x2="5.5"
+            y2="5"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+          <line
+            x1="-2"
+            y1="9"
+            x2="2"
+            y2="9"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+          />
+        </>
+      );
+  }
 }
 
 export function FloorPlanTab({ cfg, onChange }: Props) {
@@ -71,16 +556,48 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   // αυτόματα στο localStorage και να μη χάνονται όταν αλλάζει καρτέλα.
   const rooms = cfg.plan.rooms;
   const symbols = cfg.plan.symbols;
-  const setRooms = (next: PlanRoom[]) => onChange({ ...cfg, plan: { ...cfg.plan, rooms: next } });
-  const setSymbols = (next: PlanSymbol[]) =>
-    onChange({ ...cfg, plan: { ...cfg.plan, symbols: next } });
+
+  const cfgRef = useRef(cfg);
+  cfgRef.current = cfg;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  const [history, setHistory] = useState<PlanHistoryState>(EMPTY_PLAN_HISTORY);
+  const historyRef = useRef<PlanHistoryState>(EMPTY_PLAN_HISTORY);
+  const setHistoryBoth = useCallback((next: PlanHistoryState) => {
+    historyRef.current = next;
+    setHistory(next);
+  }, []);
+
+  const commitPlan = useCallback(
+    (nextPlan: PlanData, coalesceKey?: string) => {
+      const prevPlan = cfgRef.current.plan;
+      if (plansEqual(prevPlan, nextPlan)) return;
+      setHistoryBoth(
+        recordPlanHistory(
+          historyRef.current,
+          prevPlan,
+          nextPlan,
+          coalesceKey ? { coalesceKey } : undefined,
+        ),
+      );
+      onChangeRef.current({ ...cfgRef.current, plan: nextPlan });
+    },
+    [setHistoryBoth],
+  );
+
+  const previewPlan = useCallback((nextPlan: PlanData) => {
+    onChangeRef.current({ ...cfgRef.current, plan: nextPlan });
+  }, []);
 
   const [activeTool, setActiveTool] = useState<PlanSymbolKind | "select" | "measure">("select");
+  const [selectedSymbolId, setSelectedSymbolId] = useState<string | null>(null);
   const [selectedCircuitId, setSelectedCircuitId] = useState<string>(cfg.circuits[1]?.id ?? "");
   const [bgImage, setBgImage] = useState<string | null>(null);
   const [bgOpacity, setBgOpacity] = useState<number>(0.45);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
+  const suppressNextCanvasClickRef = useRef(false);
 
   // Μέτρηση απόστασης πάνω στην κάτοψη (σε μέτρα)
   const [measureStart, setMeasureStart] = useState<{ x: number; y: number } | null>(null);
@@ -108,6 +625,110 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
 
   const deddieRec = useMemo(() => estimatePanelPower(cfg), [cfg]);
 
+  const selectedSymbol = useMemo(
+    () => symbols.find((s) => s.id === selectedSymbolId) ?? null,
+    [symbols, selectedSymbolId],
+  );
+
+  const canUndo = history.past.length > 0;
+  const canRedo = history.future.length > 0;
+
+  const handleUndo = useCallback(() => {
+    const res = stepUndoPlan(historyRef.current, cfgRef.current.plan);
+    if (!res) return;
+    setHistoryBoth(res.history);
+    onChangeRef.current({ ...cfgRef.current, plan: res.plan });
+    setSelectedSymbolId((curr) =>
+      curr && res.plan.symbols.some((s) => s.id === curr) ? curr : null,
+    );
+  }, [setHistoryBoth]);
+
+  const handleRedo = useCallback(() => {
+    const res = stepRedoPlan(historyRef.current, cfgRef.current.plan);
+    if (!res) return;
+    setHistoryBoth(res.history);
+    onChangeRef.current({ ...cfgRef.current, plan: res.plan });
+    setSelectedSymbolId((curr) =>
+      curr && res.plan.symbols.some((s) => s.id === curr) ? curr : null,
+    );
+  }, [setHistoryBoth]);
+
+  const rotateSymbolBy = useCallback(
+    (id: string, delta = 45) => {
+      const currentPlan = cfgRef.current.plan;
+      commitPlan({
+        ...currentPlan,
+        symbols: rotatePlanSymbol(currentPlan.symbols, id, delta),
+      });
+    },
+    [commitPlan],
+  );
+
+  const removeSymbol = useCallback(
+    (id: string) => {
+      const currentPlan = cfgRef.current.plan;
+      commitPlan({
+        ...currentPlan,
+        symbols: currentPlan.symbols.filter((s) => s.id !== id),
+      });
+      setSelectedSymbolId((curr) => (curr === id ? null : curr));
+    },
+    [commitPlan],
+  );
+
+  // Συντομεύσεις πληκτρολογίου: Ctrl+Z (Undo), Ctrl+Y / Ctrl+Shift+Z (Redo), R (Περιστροφή 45°), Delete
+  useEffect(() => {
+    if (subView !== "plan") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      const isTextControl =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        Boolean(target?.isContentEditable);
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.altKey) {
+        if (isTextControl) return;
+        const isZ = e.code === "KeyZ" || e.key.toLowerCase() === "z";
+        const isY = e.code === "KeyY" || e.key.toLowerCase() === "y";
+        if (isZ && !e.shiftKey) {
+          e.preventDefault();
+          handleUndo();
+          return;
+        }
+        if (isY || (isZ && e.shiftKey)) {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+      }
+
+      if (isTextControl || mod || e.altKey) return;
+
+      if ((e.code === "KeyR" || e.key.toLowerCase() === "r") && selectedSymbolId) {
+        e.preventDefault();
+        rotateSymbolBy(selectedSymbolId, e.shiftKey ? -45 : 45);
+        return;
+      }
+
+      if ((e.key === "Delete" || e.key === "Backspace") && selectedSymbolId) {
+        e.preventDefault();
+        removeSymbol(selectedSymbolId);
+        return;
+      }
+
+      if (e.key === "Escape") {
+        setSelectedSymbolId(null);
+        setMeasureStart(null);
+        setActiveTool("select");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [subView, selectedSymbolId, handleUndo, handleRedo, rotateSymbolBy, removeSymbol]);
+
   /** Μετατρέπει συντεταγμένες οθόνης (clientX/Y) σε συντεταγμένες του viewBox (950x620). */
   const pointFromEvent = (clientX: number, clientY: number) => {
     const svg = svgRef.current;
@@ -126,10 +747,23 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     if (activeTool !== "select") return;
     const p = pointFromEvent(e.clientX, e.clientY);
     if (!p) return;
-    const item = kind === "room" ? rooms.find((r) => r.id === id) : symbols.find((s) => s.id === id);
+    const item =
+      kind === "room" ? rooms.find((r) => r.id === id) : symbols.find((s) => s.id === id);
     if (!item) return;
     e.stopPropagation();
-    dragRef.current = { kind, id, offsetX: p.x - item.x, offsetY: p.y - item.y };
+    if (kind === "symbol") {
+      setSelectedSymbolId(id);
+    } else {
+      setSelectedSymbolId(null);
+    }
+    dragRef.current = {
+      kind,
+      id,
+      offsetX: p.x - item.x,
+      offsetY: p.y - item.y,
+      initialPlan: cfg.plan,
+      moved: false,
+    };
     setDraggingId(id);
     try {
       svgRef.current?.setPointerCapture(e.pointerId);
@@ -145,17 +779,35 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     if (!p) return;
     const x = Math.round(p.x - drag.offsetX);
     const y = Math.round(p.y - drag.offsetY);
+    const currentPlan = cfgRef.current.plan;
     if (drag.kind === "room") {
-      setRooms(rooms.map((rm) => (rm.id === drag.id ? { ...rm, x, y } : rm)));
+      const target = currentPlan.rooms.find((rm) => rm.id === drag.id);
+      if (!target || (target.x === x && target.y === y)) return;
+      drag.moved = true;
+      previewPlan({
+        ...currentPlan,
+        rooms: currentPlan.rooms.map((rm) => (rm.id === drag.id ? { ...rm, x, y } : rm)),
+      });
     } else {
-      setSymbols(symbols.map((s) => (s.id === drag.id ? { ...s, x, y } : s)));
+      const target = currentPlan.symbols.find((s) => s.id === drag.id);
+      if (!target || (target.x === x && target.y === y)) return;
+      drag.moved = true;
+      previewPlan({
+        ...currentPlan,
+        symbols: currentPlan.symbols.map((s) => (s.id === drag.id ? { ...s, x, y } : s)),
+      });
     }
   };
 
   const endDrag = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!dragRef.current) return;
+    const drag = dragRef.current;
+    if (!drag) return;
     dragRef.current = null;
     setDraggingId(null);
+    if (drag.moved) {
+      suppressNextCanvasClickRef.current = true;
+      setHistoryBoth(recordPlanHistory(historyRef.current, drag.initialPlan, cfgRef.current.plan));
+    }
     try {
       if (svgRef.current?.hasPointerCapture(e.pointerId)) {
         svgRef.current.releasePointerCapture(e.pointerId);
@@ -175,15 +827,21 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       wMeters: 3,
       hMeters: 3,
     };
-    setRooms([...rooms, newRm]);
+    commitPlan({ ...cfg.plan, rooms: [...rooms, newRm] });
   };
 
-  const updateRoom = (id: string, patch: Partial<PlanRoom>) => {
-    setRooms(rooms.map((rm) => (rm.id === id ? { ...rm, ...patch } : rm)));
+  const updateRoom = (id: string, patch: Partial<PlanRoom>, fieldKey?: string) => {
+    commitPlan(
+      {
+        ...cfg.plan,
+        rooms: rooms.map((rm) => (rm.id === id ? { ...rm, ...patch } : rm)),
+      },
+      fieldKey ? `room:${id}:${fieldKey}` : undefined,
+    );
   };
 
   const removeRoom = (id: string) => {
-    setRooms(rooms.filter((rm) => rm.id !== id));
+    commitPlan({ ...cfg.plan, rooms: rooms.filter((rm) => rm.id !== id) });
   };
 
   // Αυτόματη τοποθέτηση φωτιστικών, διακοπτών και πριζών σε όλα τα δωμάτια
@@ -192,9 +850,10 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       {
         id: "sp-panel",
         kind: "panel",
-        x: (rooms[0]?.x ?? 60) + 25,
-        y: (rooms[0]?.y ?? 60) + 40,
+        x: (rooms[0]?.x ?? 60) + 12,
+        y: (rooms[0]?.y ?? 60) + 45,
         circuitId: "",
+        rotation: 90,
       },
     ];
     const lightCircuit = cfg.circuits[0]?.id ?? "";
@@ -210,6 +869,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
         x: rm.x + wPx / 2,
         y: rm.y + hPx / 2,
         circuitId: lightCircuit,
+        rotation: 0,
       });
       // Διακόπτης κοντά στην είσοδο
       generated.push({
@@ -218,23 +878,26 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
         x: rm.x + 22,
         y: rm.y + hPx - 25,
         circuitId: lightCircuit,
+        rotation: 0,
       });
       // Πρίζες ανάλογα με τα τετραγωνικά (εκτός αν είναι Λουτρό)
       if (!rm.name.toLowerCase().includes("λουτρ") && !rm.name.toLowerCase().includes("wc")) {
         generated.push({
           id: `auto-sk1-${idx}`,
           kind: "socket",
-          x: rm.x + wPx - 22,
-          y: rm.y + 30,
+          x: rm.x + wPx - 14,
+          y: rm.y + 35,
           circuitId: socketCircuit,
+          rotation: 270,
         });
         if (rm.wMeters * rm.hMeters >= 9) {
           generated.push({
             id: `auto-sk2-${idx}`,
             kind: "socket",
             x: rm.x + wPx / 2,
-            y: rm.y + hPx - 20,
+            y: rm.y + hPx - 12,
             circuitId: socketCircuit,
+            rotation: 0,
           });
         }
       } else {
@@ -244,10 +907,12 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
           x: rm.x + wPx / 2,
           y: rm.y + 30,
           circuitId: cfg.circuits[3]?.id ?? socketCircuit,
+          rotation: 0,
         });
       }
     });
-    setSymbols(generated);
+    setSelectedSymbolId(null);
+    commitPlan({ ...cfg.plan, symbols: generated });
   };
 
   // Συγχρονισμός καταγραφής στοιχείων στην καρτέλα ΥΔΕ
@@ -258,12 +923,17 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       const inside = symbols.filter(
         (s) => s.x >= rm.x && s.x <= rm.x + wPx && s.y >= rm.y && s.y <= rm.y + hPx,
       );
+      const socketCount = inside.reduce((sum, s) => {
+        if (s.kind === "socket_double") return sum + 2;
+        if (s.kind === "socket" || s.kind === "socket_heavy") return sum + 1;
+        return sum;
+      }, 0);
       return {
         id: rm.id,
         name: `${rm.name} (${rm.wMeters}x${rm.hMeters}μ = ${(rm.wMeters * rm.hMeters).toFixed(1)}τ.μ.)`,
-        sockets: inside.filter((s) => s.kind === "socket").length,
-        switches: inside.filter((s) => s.kind === "switch").length,
-        lights: inside.filter((s) => s.kind === "light").length,
+        sockets: socketCount,
+        switches: inside.filter((s) => SWITCH_KINDS.has(s.kind)).length,
+        lights: inside.filter((s) => LIGHT_KINDS.has(s.kind)).length,
         fixedDesc: inside
           .filter((s) => ["cooker", "heater", "ac"].includes(s.kind))
           .map((s) => SYMBOL_LABELS[s.kind])
@@ -280,6 +950,11 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
 
   // Κλικ πάνω στον καμβά SVG
   const handleCanvasClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (suppressNextCanvasClickRef.current) {
+      suppressNextCanvasClickRef.current = false;
+      return;
+    }
+
     const p = pointFromEvent(e.clientX, e.clientY);
     if (!p) return;
     const x = Math.round(p.x);
@@ -300,18 +975,22 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       return;
     }
 
-    if (activeTool !== "select") {
-      setSymbols([
-        ...symbols,
-        {
-          id: `sym-${Date.now()}`,
-          kind: activeTool,
-          x,
-          y,
-          circuitId: activeTool === "panel" || activeTool === "earth" ? "" : selectedCircuitId,
-        },
-      ]);
+    if (activeTool === "select") {
+      setSelectedSymbolId(null);
+      return;
     }
+
+    const id = `sym-${Date.now()}`;
+    const newSym: PlanSymbol = {
+      id,
+      kind: activeTool,
+      x,
+      y,
+      circuitId: activeTool === "panel" || activeTool === "earth" ? "" : selectedCircuitId,
+      rotation: 0,
+    };
+    setSelectedSymbolId(id);
+    commitPlan({ ...cfg.plan, symbols: [...symbols, newSym] });
   };
 
   const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -322,6 +1001,14 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     reader.readAsDataURL(file);
   };
 
+  const handleExportSvg = () => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.querySelectorAll("[data-ui-only='true']").forEach((el) => el.remove());
+    downloadSvg(clone, `${fileSlug(cfg.project || cfg.panelName)}-katopsi.svg`);
+  };
+
   const circuitLabelFor = (circuitId: string) => {
     const idx = cfg.circuits.findIndex((c) => c.id === circuitId);
     return idx >= 0 ? circuitCode(idx) : "";
@@ -330,10 +1017,12 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const actionButtonClass =
     "flex h-auto w-full justify-start gap-2 px-3 py-2 text-left text-xs font-medium";
 
+  const selectedRotation = normalizeRotation(selectedSymbol?.rotation ?? 0);
+
   return (
     <div className="flex h-full flex-col">
       {/* Επάνω μπάρα εργαλείων */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-border bg-card px-4 py-2.5 print:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5 print:hidden">
         <div className="flex rounded-md border border-input bg-muted p-0.5">
           <button
             type="button"
@@ -358,12 +1047,47 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
             Πτώση Τάσης & Παροχή ΔΕΔΔΗΕ
           </button>
         </div>
+
+        {subView === "plan" && (
+          <div className="flex items-center gap-1.5" role="toolbar" aria-label="Ιστορικό κάτοψης">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleUndo}
+              disabled={!canUndo}
+              title="Αναίρεση (Ctrl+Z)"
+              className="h-8 gap-1.5 px-2.5 text-xs"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+              Αναίρεση
+              <span className="hidden rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
+                Ctrl+Z
+              </span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleRedo}
+              disabled={!canRedo}
+              title="Επανάληψη (Ctrl+Y)"
+              className="h-8 gap-1.5 px-2.5 text-xs"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+              Επανάληψη
+              <span className="hidden rounded bg-muted px-1 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
+                Ctrl+Y
+              </span>
+            </Button>
+          </div>
+        )}
       </div>
 
       {subView === "plan" ? (
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           {/* Πλαϊνό πάνελ: δωμάτια, υπόβαθρο, σύμβολα και ενέργειες */}
-          <aside className="w-full shrink-0 space-y-3 overflow-y-auto border-b border-border bg-card p-3 lg:w-72 lg:border-b-0 lg:border-r print:hidden">
+          <aside className="w-full shrink-0 space-y-3 overflow-y-auto border-b border-border bg-card p-3 lg:w-76 lg:border-b-0 lg:border-r print:hidden">
             {/* Δωμάτια */}
             <div className="space-y-2 rounded-md border border-border p-3">
               <div className="flex items-center justify-between">
@@ -379,7 +1103,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       <Input
                         aria-label="Όνομα δωματίου"
                         value={rm.name}
-                        onChange={(e) => updateRoom(rm.id, { name: e.target.value })}
+                        onChange={(e) => updateRoom(rm.id, { name: e.target.value }, "name")}
                         className="h-8 bg-card text-sm"
                       />
                       <Button
@@ -401,7 +1125,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                           step={0.5}
                           value={rm.wMeters}
                           onChange={(e) =>
-                            updateRoom(rm.id, { wMeters: Number(e.target.value) || 1 })
+                            updateRoom(rm.id, { wMeters: Number(e.target.value) || 1 }, "w")
                           }
                           className="mt-1 h-7 bg-card font-mono text-xs"
                         />
@@ -414,7 +1138,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                           step={0.5}
                           value={rm.hMeters}
                           onChange={(e) =>
-                            updateRoom(rm.id, { hMeters: Number(e.target.value) || 1 })
+                            updateRoom(rm.id, { hMeters: Number(e.target.value) || 1 }, "h")
                           }
                           className="mt-1 h-7 bg-card font-mono text-xs"
                         />
@@ -459,9 +1183,11 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
               )}
             </div>
 
-            {/* Παλέτα Συμβόλων & Μέτρηση Πτώσης Τάσης */}
+            {/* Παλέτα Συμβόλων IEC 60617 & Μέτρηση Πτώσης Τάσης */}
             <div className="space-y-2 rounded-md border border-border p-3">
-              <span className="text-sm font-semibold">Τοποθέτηση Συμβόλων (Κλικ στον χάρτη)</span>
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold">Σύμβολα IEC 60617 (ΥΔΕ)</span>
+              </div>
               <div>
                 <Label className="text-[11px] text-muted-foreground">Γραμμή Πίνακα:</Label>
                 <select
@@ -488,29 +1214,39 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 )}
               >
                 <MousePointer2 className="h-3.5 w-3.5" />
-                Επιλογή / Μετακίνηση
+                Επιλογή / Μετακίνηση / Περιστροφή (R)
               </button>
 
               <div className="grid grid-cols-2 gap-1.5">
-                {PLAN_SYMBOL_KINDS.map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    onClick={() => setActiveTool(kind)}
-                    className={cn(
-                      "rounded border px-2 py-1.5 text-left text-[11px] transition-colors",
-                      activeTool === kind
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-input hover:bg-accent",
-                    )}
-                  >
-                    + {SYMBOL_LABELS[kind]}
-                  </button>
-                ))}
+                {PLAN_SYMBOL_KINDS.map((kind) => {
+                  const isActive = activeTool === kind;
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => setActiveTool(kind)}
+                      className={cn(
+                        "flex items-center gap-1.5 rounded border px-1.5 py-1.5 text-left text-[11px] leading-tight transition-colors",
+                        isActive
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-input hover:bg-accent",
+                      )}
+                    >
+                      <svg viewBox="-20 -18 40 36" className="h-5 w-5 shrink-0" aria-hidden="true">
+                        <PlanSymbolGlyph
+                          kind={kind}
+                          stroke={isActive ? "#ffffff" : "#0f172a"}
+                          fillBg={isActive ? "transparent" : "#ffffff"}
+                        />
+                      </svg>
+                      <span className="line-clamp-2">{SYMBOL_LABELS[kind]}</span>
+                    </button>
+                  );
+                })}
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Με το εργαλείο <strong>Επιλογή</strong> σύρετε δωμάτια και σύμβολα (ποντίκι ή
-                δάχτυλο) πάνω στην κάτοψη.
+                Κλικ για τοποθέτηση, <strong>R</strong> για περιστροφή ανά 45°, διπλό κλικ ή{" "}
+                <strong>Delete</strong> για διαγραφή.
               </p>
 
               <Button
@@ -556,13 +1292,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 size="sm"
                 variant="outline"
                 className={actionButtonClass}
-                onClick={() =>
-                  svgRef.current &&
-                  downloadSvg(
-                    svgRef.current,
-                    `${fileSlug(cfg.project || cfg.panelName)}-katopsi.svg`,
-                  )
-                }
+                onClick={handleExportSvg}
               >
                 <Download className="h-3.5 w-3.5" />
                 Λήψη κάτοψης SVG
@@ -579,12 +1309,113 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
             </div>
           </aside>
 
-          {/* Καμβάς SVG Κάτοψης */}
-          <div className="bg-drafting flex-1 overflow-auto p-4 print:p-0">
-            <div className="mx-auto max-w-[1000px] bg-white p-3 shadow-sheet print:shadow-none">
+          {/* Καμβάς SVG Κάτοψης & Μπάρα Επιλογής */}
+          <div className="bg-drafting flex min-w-0 flex-1 flex-col overflow-auto p-4 print:p-0">
+            {/* Μπάρα επιλογής συμβόλου */}
+            <div
+              className="mx-auto mb-3 flex w-full max-w-[1220px] flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-3 py-2 text-xs shadow-xs print:hidden"
+              role="region"
+              aria-label="Μπάρα επιλογής συμβόλου"
+            >
+              {selectedSymbol ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <svg viewBox="-20 -18 40 36" className="h-5 w-5 shrink-0" aria-hidden="true">
+                      <g transform={`rotate(${selectedRotation})`}>
+                        <PlanSymbolGlyph kind={selectedSymbol.kind} />
+                      </g>
+                    </svg>
+                    <span className="font-semibold text-foreground">
+                      {SYMBOL_LABELS[selectedSymbol.kind]}
+                    </span>
+                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                      Γωνία: {selectedRotation}°
+                    </span>
+                    {selectedSymbol.kind !== "panel" && selectedSymbol.kind !== "earth" && (
+                      <select
+                        aria-label="Γραμμή επιλεγμένου συμβόλου"
+                        value={selectedSymbol.circuitId}
+                        onChange={(e) =>
+                          commitPlan({
+                            ...cfg.plan,
+                            symbols: symbols.map((s) =>
+                              s.id === selectedSymbol.id ? { ...s, circuitId: e.target.value } : s,
+                            ),
+                          })
+                        }
+                        className="h-7 rounded border border-input bg-background px-1.5 text-xs"
+                      >
+                        <option value="">Χωρίς γραμμή</option>
+                        {cfg.circuits.map((c, i) => (
+                          <option key={c.id} value={c.id}>
+                            {circuitCode(i)} - {c.description}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => rotateSymbolBy(selectedSymbol.id, -45)}
+                      title="Περιστροφή αριστερόστροφα -45° (Shift+R)"
+                      className="h-7 gap-1 px-2 text-xs"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      -45°
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      onClick={() => rotateSymbolBy(selectedSymbol.id, 45)}
+                      title="Περιστροφή δεξιόστροφα +45° (R)"
+                      className="h-7 gap-1.5 px-2.5 text-xs"
+                    >
+                      <RotateCw className="h-3.5 w-3.5" />
+                      Περιστροφή 45° (R)
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => removeSymbol(selectedSymbol.id)}
+                      title="Διαγραφή συμβόλου (Delete)"
+                      className="h-7 gap-1 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Διαγραφή
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="text-muted-foreground">
+                    Κάντε κλικ σε ένα σύμβολο στην κάτοψη για επιλογή, ευθυγράμμιση στον τοίχο (
+                    <strong>R</strong>) ή διαγραφή.
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled
+                    className="h-7 gap-1.5 px-2.5 text-xs"
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                    Περιστροφή 45° (R)
+                  </Button>
+                </>
+              )}
+            </div>
+
+            <div className="mx-auto w-full max-w-[1220px] bg-white p-3 shadow-sheet print:shadow-none">
               <svg
                 ref={svgRef}
+                xmlns="http://www.w3.org/2000/svg"
                 viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+                fontFamily="Arial"
                 onClick={handleCanvasClick}
                 onPointerMove={handlePointerMove}
                 onPointerUp={endDrag}
@@ -638,6 +1469,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                         textAnchor="middle"
                         fontSize="12"
                         fontWeight="bold"
+                        fontFamily="Arial"
                         fill="#1e293b"
                       >
                         {rm.name}
@@ -647,6 +1479,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                         y={rm.y + 36}
                         textAnchor="middle"
                         fontSize="10"
+                        fontFamily="Arial"
                         fill="#64748b"
                       >
                         {rm.wMeters}μ x {rm.hMeters}μ ({(rm.wMeters * rm.hMeters).toFixed(1)} τ.μ.)
@@ -657,75 +1490,63 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
 
                 {symbols.map((sym) => {
                   const code = circuitLabelFor(sym.circuitId);
+                  const rot = normalizeRotation(sym.rotation ?? 0);
+                  const isSelected = sym.id === selectedSymbolId;
                   return (
                     <g
                       key={sym.id}
                       transform={`translate(${sym.x}, ${sym.y})`}
                       onPointerDown={(e) => startDrag(e, "symbol", sym.id)}
+                      onClick={(e) => {
+                        if (activeTool === "select") {
+                          e.stopPropagation();
+                          setSelectedSymbolId(sym.id);
+                        }
+                      }}
                       onDoubleClick={(e) => {
                         e.stopPropagation();
-                        setSymbols(symbols.filter((s) => s.id !== sym.id));
+                        removeSymbol(sym.id);
                       }}
                       className={activeTool === "select" ? "cursor-move" : undefined}
                     >
+                      {/* Αόρατη περιοχή κλικ για εύκολη επιλογή λεπτών συμβόλων */}
+                      <circle r="15" fill="transparent" data-ui-only="true" />
+                      {isSelected && (
+                        <circle
+                          r="17"
+                          fill="rgba(37, 99, 235, 0.08)"
+                          stroke="#2563eb"
+                          strokeWidth="1.5"
+                          strokeDasharray="3 2"
+                          data-ui-only="true"
+                        />
+                      )}
+                      <g transform={`rotate(${rot})`}>
+                        <PlanSymbolGlyph kind={sym.kind} />
+                      </g>
                       {sym.kind === "panel" && (
-                        <>
-                          <rect x="-18" y="-8" width="36" height="16" fill="#0f172a" />
-                          <text y="-12" textAnchor="middle" fontSize="10" fontWeight="bold">
-                            Γ.Π.
-                          </text>
-                        </>
-                      )}
-                      {sym.kind === "light" && (
-                        <>
-                          <circle r="9" fill="white" stroke="#0f172a" strokeWidth="2" />
-                          <line x1="-6" y1="-6" x2="6" y2="6" stroke="#0f172a" strokeWidth="2" />
-                          <line x1="6" y1="-6" x2="-6" y2="6" stroke="#0f172a" strokeWidth="2" />
-                        </>
-                      )}
-                      {sym.kind === "switch" && (
-                        <>
-                          <circle r="5" fill="white" stroke="#0f172a" strokeWidth="2" />
-                          <line x1="3" y1="-3" x2="11" y2="-11" stroke="#0f172a" strokeWidth="2" />
-                        </>
-                      )}
-                      {sym.kind === "socket" && (
-                        <>
-                          <path
-                            d="M -8 0 A 8 8 0 0 1 8 0"
-                            fill="none"
-                            stroke="#0f172a"
-                            strokeWidth="2"
-                          />
-                          <line x1="0" y1="-8" x2="0" y2="-14" stroke="#0f172a" strokeWidth="2" />
-                        </>
-                      )}
-                      {(sym.kind === "cooker" || sym.kind === "heater" || sym.kind === "ac") && (
-                        <>
-                          <rect
-                            x="-12"
-                            y="-10"
-                            width="24"
-                            height="20"
-                            fill="white"
-                            stroke="#0f172a"
-                            strokeWidth="2"
-                          />
-                          <text y="3" textAnchor="middle" fontSize="9" fontWeight="bold">
-                            {sym.kind === "cooker" ? "ΚΟΥΖ" : sym.kind === "heater" ? "Θ/Σ" : "A/C"}
-                          </text>
-                        </>
-                      )}
-                      {sym.kind === "earth" && (
-                        <>
-                          <line x1="0" y1="-10" x2="0" y2="2" stroke="#0f172a" strokeWidth="2" />
-                          <line x1="-10" y1="2" x2="10" y2="2" stroke="#0f172a" strokeWidth="2" />
-                          <line x1="-6" y1="6" x2="6" y2="6" stroke="#0f172a" strokeWidth="2" />
-                          <line x1="-2" y1="10" x2="2" y2="10" stroke="#0f172a" strokeWidth="2" />
-                        </>
+                        <text
+                          transform={`rotate(${rot}) translate(0, -17) rotate(${-rot})`}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize="10"
+                          fontWeight="bold"
+                          fontFamily="Arial"
+                          fill="#0f172a"
+                        >
+                          Γ.Π.
+                        </text>
                       )}
                       {code && (
-                        <text x="12" y="4" fontSize="10" fontWeight="bold" fill="#0369a1">
+                        <text
+                          transform={`rotate(${rot}) translate(17, 0) rotate(${-rot})`}
+                          textAnchor="middle"
+                          dominantBaseline="central"
+                          fontSize="10"
+                          fontWeight="bold"
+                          fontFamily="Arial"
+                          fill="#0369a1"
+                        >
                           {code}
                         </text>
                       )}
@@ -733,24 +1554,96 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                   );
                 })}
 
+                {activeTool === "measure" && measureStart && (
+                  <g data-ui-only="true">
+                    <circle
+                      cx={measureStart.x}
+                      cy={measureStart.y}
+                      r="5"
+                      fill="#2563eb"
+                      stroke="#ffffff"
+                      strokeWidth="1.5"
+                    />
+                  </g>
+                )}
+
+                {/* ΥΠΟΜΝΗΜΑ Συμβόλων IEC 60617 / ΥΔΕ */}
+                <g aria-label="Υπόμνημα συμβόλων">
+                  <rect
+                    x="935"
+                    y="20"
+                    width="235"
+                    height="505"
+                    fill="#ffffff"
+                    stroke="#0f172a"
+                    strokeWidth="1.8"
+                  />
+                  <line x1="935" y1="52" x2="1170" y2="52" stroke="#0f172a" strokeWidth="1.6" />
+                  <text
+                    x="1052.5"
+                    y="41"
+                    textAnchor="middle"
+                    fontSize="14"
+                    fontWeight="bold"
+                    fontFamily="Arial"
+                    fill="#0f172a"
+                  >
+                    ΥΠΟΜΝΗΜΑ
+                  </text>
+                  {PLAN_SYMBOL_KINDS.map((kind, i) => {
+                    const rowY = 74 + i * 32;
+                    return (
+                      <g key={kind}>
+                        <g transform={`translate(966, ${rowY}) scale(0.8)`}>
+                          <PlanSymbolGlyph kind={kind} />
+                        </g>
+                        <text
+                          x="996"
+                          y={rowY + 3.5}
+                          fontSize="9.5"
+                          fontWeight="bold"
+                          fontFamily="Arial"
+                          fill="#0f172a"
+                        >
+                          {LEGEND_LABELS[kind]}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+
                 <rect
                   x="20"
                   y="535"
-                  width="910"
+                  width="1150"
                   height="65"
                   fill="#f8fafc"
                   stroke="#0f172a"
                   strokeWidth="1.5"
                 />
-                <text x="35" y="558" fontSize="13" fontWeight="bold" fill="#0f172a">
-                  ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ (ΥΔΕ)
+                <text
+                  x="35"
+                  y="558"
+                  fontSize="13"
+                  fontWeight="bold"
+                  fontFamily="Arial"
+                  fill="#0f172a"
+                >
+                  ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ (ΥΔΕ - IEC 60617)
                 </text>
-                <text x="35" y="578" fontSize="11" fill="#334155">
+                <text x="35" y="578" fontSize="11" fontFamily="Arial" fill="#334155">
                   Έργο: {cfg.project || "—"} | Πίνακας: {cfg.panelName || "—"} | Μελετητής:{" "}
                   {cfg.designer || "—"} | Ημ/νία: {cfg.date || "—"}
                 </text>
-                <text x="915" y="578" textAnchor="end" fontSize="10" fill="#64748b">
-                  (Διπλό κλικ σε σύμβολο για διαγραφή)
+                <text
+                  x="1155"
+                  y="578"
+                  textAnchor="end"
+                  fontSize="10"
+                  fontFamily="Arial"
+                  fill="#64748b"
+                >
+                  (Κλικ για επιλογή · R περιστροφή 45° · Διπλό κλικ διαγραφή)
                 </text>
               </svg>
             </div>

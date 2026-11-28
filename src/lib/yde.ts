@@ -2,6 +2,7 @@
 // circuit measurements and the ΕΗΕ room recording. Imports only types from panel.ts so that
 // panel.ts can call normalizeYde without a circular runtime import.
 import type { Circuit, Supply } from "./panel";
+import { normalizeKatagrafi, type KatagrafiData } from "./katagrafi";
 
 export type CheckKind = "initial" | "periodic" | "extraordinary" | "none";
 export type CheckResult = "ok" | "fail" | "na" | "none";
@@ -250,6 +251,8 @@ export interface YdeProject {
   nextCheck: string;
   tests: Record<string, CircuitTest>;
   rooms: Room[];
+  /** Editable Katagrafi EHE matrix; when undefined, auto-computed from FloorPlan & circuits. */
+  katagrafi?: KatagrafiData | undefined;
 }
 
 export interface CheckItem {
@@ -690,5 +693,6 @@ export function normalizeYde(raw: unknown, circuitIds: string[]): YdeProject {
     nextCheck: str(raw["nextCheck"], 20),
     tests,
     rooms: (Array.isArray(raw["rooms"]) ? raw["rooms"] : []).filter(isRecord).map(normalizeRoom),
+    katagrafi: normalizeKatagrafi(raw["katagrafi"]),
   };
 }

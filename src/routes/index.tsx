@@ -343,7 +343,7 @@ function Index() {
             <div
               id="print-area"
               className={cn(
-                "mx-auto bg-card shadow-sheet print:shadow-none",
+                "mx-auto print:shadow-none",
                 zoom === "fit" ? "w-full max-w-[1500px]" : "w-max",
               )}
             >

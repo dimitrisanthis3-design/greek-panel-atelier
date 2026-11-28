@@ -1,15 +1,23 @@
 import { forwardRef, useEffect, useState } from "react";
+import {
+  CIRCUITS_PER_DIAGRAM_PAGE,
+  paginateCircuitPages,
+  shouldPaginateDiagram,
+} from "@/lib/diagram-layout";
+import { estimateCircuitPowerKw } from "@/lib/electrical-calc";
 import { fuseFor, mainSwitchCode, mcbCode, rcdCode } from "@/lib/hager";
 import { loadInstaller } from "@/lib/storage";
 import {
-  circuitCode,
   cableCores,
+  circuitCode,
   conductorsLabel,
   phaseLabel,
   rcdLabel,
   supplyLabel,
+  type Circuit,
   type PanelConfig,
 } from "@/lib/panel";
+import { emptyInstaller, type Installer } from "@/lib/yde";
 import {
   ArrowDown,
   Dot,
@@ -26,73 +34,295 @@ import {
   Txt,
 } from "./symbols";
 
-const COL = 84;
-const CIRC_START = 170;
-const TABLE_LEFT = 60;
+// ── Layout constants ────────────────────────────────────────────────────────
+const TABLE_LEFT = 48;
 
-const Y = {
-  terminal: 72,
-  ticksIn: 96,
-  frameTop: 115,
-  sw1: 128,
-  sw2: 184,
-  fuse1: 200,
-  fuse2: 252,
-  junction: 272,
-  rcd1: 288,
-  rcd2: 372,
-  bus: 400,
-  mcb1: 424,
-  mcb2: 478,
-  ticksOut: 492,
-  frameBottom: 510,
-  arrow: 548,
-  table: 560,
-  row: 26,
-  descRow: 140,
-  title: 848,
-  height: 956,
+// Column widths for the circuit zone table (horizontal rows)
+const COL_W = 86; // width of each circuit column
+const CIRC_START = 190; // x of first circuit column centre
+
+// Horizontal zone Y positions (single-page layout)
+const ZY = {
+  // ── Incoming chain ──────────────────────────────────────────────────────
+  supply: 56,       // ΠΑΡΟΧΗ label
+  terminal: 76,     // ○ terminal
+  ticksIn: 100,     // conductor ticks
+  sw1: 110,         // main switch top
+  sw2: 162,         // main switch bottom
+  fuse1: 174,       // main fuse top
+  fuse2: 224,       // main fuse bottom
+  junction: 244,    // lamp tap-off dot
+  rcd1: 268,        // RCD top
+  rcd2: 350,        // RCD bottom
+  bus: 374,         // busbar
+  // ── Departure zones (horizontal rows) ──────────────────────────────────
+  zoneTop: 374,     // busbar = zone separator top
+  row0: 374,        // Busbar
+  row1: 400,        // ── Zone 1: code / phase ─────────── height 26
+  row2: 426,        // ── Zone 2: MCB symbol ─────────────  height 56 (sw top→bot)
+  row3: 482,        // ── Zone 3: Amps / Curve / Poles ─── height 26
+  row4: 508,        // ── Zone 4: Cable / section ────────  height 26
+  row5: 534,        // ── Zone 5: Conductor ticks out ─────  height 20
+  row6: 554,        // ── Zone 6: Arrow + Load label ──────  height 70
+  row7: 624,        // ── Zone 7: kW row ──────────────────  height 26
+  frameBottom: 650, // bottom of departure frame
+  // ── Table + title area ──────────────────────────────────────────────────
+  tableTop: 660,
+  tableRow: 24,
+  title: 836,
+  height: 940,
 };
+
+// Number of table rows in BOM-style table at bottom
+const TABLE_ROWS = ["Κύκλωμα", "Αμπέρ / Καμπύλη", "Πόλοι", "Καλώδιο (mm²)", "Φάση", "Φορτίο (kW)", "Περιγραφή"];
 
 function clip(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
-export const Diagram = forwardRef<SVGSVGElement, { cfg: PanelConfig; scale: number | "fit" }>(
-  function Diagram({ cfg, scale }, ref) {
-    const [stampImage, setStampImage] = useState("");
-    useEffect(() => {
-      setStampImage(loadInstaller().stampImage);
-    }, []);
-    const n = cfg.circuits.length;
-    const cols = Math.max(n, 1);
-    const cx = (i: number) => CIRC_START + COL * i + COL / 2;
-    const circEnd = CIRC_START + COL * cols;
-    const mainX = Math.max(CIRC_START + 300, Math.round((cx(0) + cx(cols - 1)) / 2));
-    const busLeft = Math.min(cx(0), mainX) - 24;
-    const busRight = Math.max(cx(cols - 1), mainX) + 24;
-    const tri = cfg.supply === "tri";
-    const lampX = mainX + 90;
-    const lampCount = tri ? 3 : 1;
-    const frameRight = Math.max(busRight + 30, lampX + (lampCount - 1) * 30 + 140);
-    const W = Math.max(1180, frameRight + 40, circEnd + 40);
-    const H = Y.height;
-    const inCores = tri ? 5 : 3;
+// ── Sheet frame ─────────────────────────────────────────────────────────────
+function SheetFrame({ width, height }: { width: number; height: number }) {
+  return (
+    <>
+      <rect x={0} y={0} width={width} height={height} fill="#ffffff" />
+      <rect x={12} y={12} width={width - 24} height={height - 24} fill="none" stroke={INK} strokeWidth={0.5} />
+      <rect x={26} y={26} width={width - 52} height={height - 52} fill="none" stroke={INK} strokeWidth={1.4} />
+    </>
+  );
+}
 
-    const rowY = (r: number) => Y.table + Y.row * r;
-    const tableBottom = rowY(5) + Y.descRow;
+// ── Title block ──────────────────────────────────────────────────────────────
+function TitleBlock({
+  cfg,
+  installer,
+  width,
+  pageNumber,
+  totalPages,
+}: {
+  cfg: PanelConfig;
+  installer: Installer;
+  width: number;
+  pageNumber: number;
+  totalPages: number;
+}) {
+  const tbW = 420;
+  const tbX = width - 26 - tbW;
+  const tbY = ZY.title;
+  const tbH = ZY.height - 26 - tbY;
+  const stampSrc = installer.stampImage || installer.signatureImage;
 
-    const tbW = 420;
-    const tbX = W - 28 - tbW;
-    const tbY = Y.title;
-    const tbH = H - 28 - tbY;
+  return (
+    <g>
+      <rect x={tbX} y={tbY} width={tbW} height={tbH} fill="#ffffff" stroke={INK} strokeWidth={1.2} />
+      <line x1={tbX + 270} y1={tbY} x2={tbX + 270} y2={tbY + tbH} stroke={INK} strokeWidth={0.8} />
+      {[1, 2, 3].map((r) => (
+        <line
+          key={r}
+          x1={tbX}
+          y1={tbY + (tbH / 4) * r}
+          x2={tbX + 270}
+          y2={tbY + (tbH / 4) * r}
+          stroke={INK}
+          strokeWidth={0.5}
+        />
+      ))}
+      {(
+        [
+          ["ΕΡΓΟ", cfg.project],
+          ["ΠΙΝΑΚΑΣ", cfg.panelName],
+          ["ΜΕΛΕΤΗΤΗΣ", installer.name || cfg.designer],
+          ["ΗΜΕΡΟΜΗΝΙΑ", cfg.date],
+        ] as const
+      ).map(([k, v], r) => (
+        <g key={k}>
+          <Txt x={tbX + 5} y={tbY + (tbH / 4) * r + 12} size={6.5} fill={GREY} weight="bold">
+            {k}
+          </Txt>
+          <Txt x={tbX + 68} y={tbY + (tbH / 4) * r + 12} size={9.5}>
+            {clip(v || "—", 32)}
+          </Txt>
+        </g>
+      ))}
+      {stampSrc ? (
+        <g>
+          <Txt x={tbX + 345} y={tbY + 10} anchor="middle" size={7} weight="bold">
+            ΣΦΡΑΓΙΔΑ – ΥΠΟΓΡΑΦΗ
+          </Txt>
+          <image
+            href={stampSrc}
+            x={tbX + 276}
+            y={tbY + 13}
+            width={138}
+            height={tbH - 26}
+            preserveAspectRatio="xMidYMid meet"
+          >
+            <title>Ψηφιακή σφραγίδα και υπογραφή εγκαταστάτη</title>
+          </image>
+          <Txt x={tbX + 345} y={tbY + tbH - 4} anchor="middle" size={7} fill={GREY}>
+            Φύλλο {pageNumber}/{totalPages}
+          </Txt>
+        </g>
+      ) : (
+        <g>
+          <Txt x={tbX + 345} y={tbY + 20} anchor="middle" size={10} weight="bold">
+            ΜΟΝΟΓΡΑΜΜΙΚΟ
+          </Txt>
+          <Txt x={tbX + 345} y={tbY + 33} anchor="middle" size={10} weight="bold">
+            ΔΙΑΓΡΑΜΜΑ
+          </Txt>
+          <Txt x={tbX + 345} y={tbY + 48} anchor="middle" size={7.5} fill={GREY}>
+            Σύμβολα κατά IEC 60617
+          </Txt>
+          <Txt x={tbX + 345} y={tbY + 61} anchor="middle" size={7.5} fill={GREY}>
+            Φύλλο {pageNumber}/{totalPages} · NTS
+          </Txt>
+        </g>
+      )}
+    </g>
+  );
+}
 
-    const labelX = mainX - 28;
-    const width = scale === "fit" ? "100%" : `${Math.round(W * scale)}px`;
+// ── Dynamic legend (only symbols actually in use) ────────────────────────────
+interface LegendUsage {
+  hasRcd: boolean;
+  hasFuse: boolean;    // main protection is fuse
+  hasMcb: boolean;     // MCB or MCCB used somewhere (always true for departures)
+  hasDisconnector: boolean; // main switch
+  hasLamp: boolean;
+  hasEarth: boolean;
+  hasTerminal: boolean;
+  has1PN: boolean;
+  has3P: boolean;
+}
 
-    return (
+function computeLegendUsage(cfg: PanelConfig): LegendUsage {
+  return {
+    hasRcd: cfg.rcdEnabled,
+    hasFuse: cfg.protectionType === "fuse",
+    hasMcb: true,
+    hasDisconnector: true,
+    hasLamp: cfg.indicatorLamp,
+    hasEarth: true,
+    hasTerminal: true,
+    has1PN: cfg.circuits.some((c) => c.poles === "1P+N"),
+    has3P: cfg.circuits.some((c) => c.poles === "3P"),
+  };
+}
+
+type LegendKind =
+  | "terminal"
+  | "switch"
+  | "fuse"
+  | "mcb"
+  | "rcd"
+  | "lamp"
+  | "earth"
+  | "poles_1pn"
+  | "poles_3p";
+
+function legendItems(usage: LegendUsage): Array<[LegendKind, string]> {
+  const items: Array<[LegendKind, string]> = [];
+  if (usage.hasTerminal) items.push(["terminal", "Ακροδέκτης παροχής (σύνδεση)"]);
+  if (usage.hasDisconnector) items.push(["switch", "Γενικός διακόπτης φορτίου (αποζεύκτης)"]);
+  if (usage.hasFuse) items.push(["fuse", "Γενική ασφάλεια τήξεως φυσιγγίου gG"]);
+  if (usage.hasMcb) items.push(["mcb", "Αυτόματος διακόπτης (MCB / MCCB) — αναχώρηση"]);
+  if (usage.hasRcd) items.push(["rcd", "Ρελέ διαρροής ΔΔΡ / RCD 30 mA"]);
+  if (usage.hasLamp) items.push(["lamp", "Ενδεικτική λυχνία παρουσίας τάσης (230 V)"]);
+  if (usage.hasEarth) items.push(["earth", "Ζυγός / αγωγός προστατευτικής γείωσης PE"]);
+  if (usage.has1PN) items.push(["poles_1pn", "Διπολική ασφάλεια 1P+N (φάση + ουδέτερος)"]);
+  if (usage.has3P) items.push(["poles_3p", "Τριπολική ασφάλεια 3P (τριφασικό κύκλωμα)"]);
+  return items;
+}
+
+function LegendSymbol({ kind, x, y }: { kind: LegendKind; x: number; y: number }) {
+  const scale = 0.72;
+  return (
+    <g transform={`translate(${x} ${y}) scale(${scale})`}>
+      {kind === "terminal" && <Terminal x={0} y={30} />}
+      {kind === "switch" && <SwitchSym x={0} y1={4} y2={56} kind="disconnector" />}
+      {kind === "fuse" && <Fuse x={0} y1={4} y2={56} />}
+      {kind === "mcb" && <SwitchSym x={0} y1={4} y2={56} kind="breaker" />}
+      {kind === "rcd" && <Rcd x={0} y1={-4} y2={64} />}
+      {kind === "lamp" && (
+        <g>
+          <line x1={0} y1={4} x2={0} y2={56} stroke={INK} strokeWidth={1.4} />
+          <Lamp x={0} y={30} />
+        </g>
+      )}
+      {kind === "earth" && <Earth x={0} y={36} />}
+      {kind === "poles_1pn" && (
+        <g>
+          {/* Two parallel lines = 2 poles */}
+          <line x1={-6} y1={10} x2={-6} y2={50} stroke={INK} strokeWidth={1.4} />
+          <line x1={6} y1={10} x2={6} y2={50} stroke={INK} strokeWidth={1.4} />
+          <Txt x={0} y={68} anchor="middle" size={9} weight="bold">1P+N</Txt>
+        </g>
+      )}
+      {kind === "poles_3p" && (
+        <g>
+          <line x1={-10} y1={10} x2={-10} y2={50} stroke={INK} strokeWidth={1.4} />
+          <line x1={0} y1={10} x2={0} y2={50} stroke={INK} strokeWidth={1.4} />
+          <line x1={10} y1={10} x2={10} y2={50} stroke={INK} strokeWidth={1.4} />
+          <Txt x={0} y={68} anchor="middle" size={9} weight="bold">3P</Txt>
+        </g>
+      )}
+    </g>
+  );
+}
+
+// ── Main circuit sheet ────────────────────────────────────────────────────────
+interface CircuitSheetProps {
+  cfg: PanelConfig;
+  installer: Installer;
+  circuits: readonly Circuit[];
+  circuitOffset: number;
+  pageNumber: number;
+  totalPages: number;
+  isPaginated: boolean;
+  scale: number | "fit";
+}
+
+const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function CircuitSheetSvg(
+  { cfg, installer, circuits, circuitOffset, pageNumber, totalPages, isPaginated, scale },
+  ref,
+) {
+  const n = circuits.length;
+  const cols = Math.max(n, 1);
+
+  // X center of each circuit column
+  const cx = (i: number) => CIRC_START + COL_W * i + COL_W / 2;
+
+  // The "main spine" x sits at the centre of all columns or at a minimum right of labels
+  const mainX = Math.max(
+    CIRC_START + 300,
+    Math.round((cx(0) + cx(cols - 1)) / 2),
+  );
+
+  const busLeft = Math.min(cx(0), mainX) - 28;
+  const busRight = Math.max(cx(cols - 1), mainX) + 28;
+  const tri = cfg.supply === "tri";
+  const lampCount = tri ? 3 : 1;
+  const lampX = mainX + 100;
+  const frameRight = Math.max(busRight + 36, lampX + (lampCount - 1) * 32 + 150);
+  const circEnd = CIRC_START + COL_W * cols;
+  const W = Math.max(1180, frameRight + 48, circEnd + 48);
+  const H = ZY.height;
+  const inCores = tri ? 5 : 3;
+  const labelX = mainX - 32;
+  const width = scale === "fit" ? "100%" : `${Math.round(W * scale)}px`;
+  const rangeLabel =
+    n > 0 ? `${circuitCode(circuitOffset)}–${circuitCode(circuitOffset + n - 1)}` : "—";
+
+  // Table row y helper
+  const rowY = (r: number) => ZY.tableTop + ZY.tableRow * r;
+  const tableBottom = rowY(TABLE_ROWS.length) + 120; // extra for description
+  const descRowY = rowY(TABLE_ROWS.length);
+
+  return (
+    <div className="diagram-page bg-white shadow-sheet print:shadow-none">
       <svg
         ref={ref}
+        data-diagram-page="circuits"
         xmlns="http://www.w3.org/2000/svg"
         viewBox={`0 0 ${W} ${H}`}
         width={W}
@@ -100,309 +330,327 @@ export const Diagram = forwardRef<SVGSVGElement, { cfg: PanelConfig; scale: numb
         style={{ width, height: "auto", display: "block" }}
         fontFamily={FONT}
         role="img"
-        aria-label="Μονογραμμικό διάγραμμα πίνακα"
+        aria-label={`Μονογραμμικό διάγραμμα πίνακα — Φύλλο ${pageNumber} από ${totalPages}`}
       >
-        <rect x={0} y={0} width={W} height={H} fill="#ffffff" />
-        <rect
-          x={12}
-          y={12}
-          width={W - 24}
-          height={H - 24}
-          fill="none"
-          stroke={INK}
-          strokeWidth={0.6}
-        />
-        <rect
-          x={28}
-          y={28}
-          width={W - 56}
-          height={H - 56}
-          fill="none"
-          stroke={INK}
-          strokeWidth={1.6}
-        />
+        <SheetFrame width={W} height={H} />
 
-        {/* Heading */}
-        <Txt x={TABLE_LEFT} y={62} size={16} weight="bold">
+        {/* ── Heading ───────────────────────────────────────────────── */}
+        <Txt x={TABLE_LEFT} y={ZY.supply - 10} size={15} weight="bold">
           ΜΟΝΟΓΡΑΜΜΙΚΟ ΔΙΑΓΡΑΜΜΑ
+          {isPaginated ? ` (ΦΥΛΛΟ ${pageNumber} / ${totalPages})` : ""}
         </Txt>
-        <Txt x={TABLE_LEFT} y={80} size={11} fill={GREY}>
-          {clip(cfg.panelName || "Πίνακας", 42)}
+        <Txt x={TABLE_LEFT} y={ZY.supply + 6} size={10.5} fill={GREY}>
+          {clip(cfg.panelName || "Πίνακας", 48)}
+          {isPaginated ? ` · Γραμμές ${rangeLabel}` : ""}
         </Txt>
 
-        {/* Incoming supply */}
-        <Terminal x={mainX} y={Y.terminal} />
+        {/* ── ΠΑΡΟΧΗ terminal & label ───────────────────────────────── */}
+        <Terminal x={mainX} y={ZY.terminal} />
         <line
-          x1={mainX}
-          y1={Y.terminal + 3.5}
-          x2={mainX}
-          y2={Y.sw1}
-          stroke={INK}
-          strokeWidth={1.4}
+          x1={mainX} y1={ZY.terminal + 3.5}
+          x2={mainX} y2={ZY.sw1}
+          stroke={INK} strokeWidth={1.4}
         />
-        <Ticks x={mainX} y={Y.ticksIn} count={inCores} />
-        <Txt x={mainX + 14} y={60} size={11} weight="bold">
-          ΠΑΡΟΧΗ ΔΕΗ
-        </Txt>
-        <Txt x={mainX + 14} y={74}>
-          {supplyLabel(cfg.supply)}
-        </Txt>
-        <Txt x={mainX + 14} y={100} fill={GREY} size={9}>
+        <Ticks x={mainX} y={ZY.ticksIn} count={inCores} />
+        <Txt x={mainX + 16} y={ZY.terminal - 10} size={10} weight="bold">ΠΑΡΟΧΗ ΔΕΗ</Txt>
+        <Txt x={mainX + 16} y={ZY.terminal + 4} size={9.5}>{supplyLabel(cfg.supply)}</Txt>
+        <Txt x={mainX + 16} y={ZY.ticksIn + 4} fill={GREY} size={8}>
           {conductorsLabel(cfg.supply)}
         </Txt>
 
-        {/* Panel enclosure */}
+        {/* ── Panel enclosure dashed rectangle ─────────────────────── */}
         <rect
           x={TABLE_LEFT}
-          y={Y.frameTop}
+          y={ZY.sw1 - 14}
           width={frameRight - TABLE_LEFT}
-          height={Y.frameBottom - Y.frameTop}
+          height={ZY.frameBottom - (ZY.sw1 - 14)}
           fill="none"
           stroke={INK}
-          strokeWidth={1}
+          strokeWidth={0.9}
           strokeDasharray="10 4 2 4"
         />
-        <Txt x={TABLE_LEFT + 10} y={Y.frameTop + 17} size={10} weight="bold">
-          ΠΛΑΙΣΙΟ ΠΙΝΑΚΑ
-        </Txt>
-        <Txt x={TABLE_LEFT + 10} y={Y.frameTop + 30} size={9} fill={GREY}>
-          {tri ? "Τριφασικός" : "Μονοφασικός"} · {n} {n === 1 ? "γραμμή" : "γραμμές"}
+        <Txt x={TABLE_LEFT + 10} y={ZY.sw1 - 2} size={9} weight="bold">ΠΛΑΙΣΙΟ ΠΙΝΑΚΑ</Txt>
+        <Txt x={TABLE_LEFT + 10} y={ZY.sw1 + 10} size={8} fill={GREY}>
+          {tri ? "Τριφασικός" : "Μονοφασικός"} ·{" "}
+          {isPaginated
+            ? `${n} γρ. φύλλου (σύν. ${cfg.circuits.length})`
+            : `${n} ${n === 1 ? "γραμμή" : "γραμμές"}`}
         </Txt>
 
-        {/* Main switch-disconnector (first) */}
-        <SwitchSym x={mainX} y1={Y.sw1} y2={Y.sw2} kind="disconnector" />
-        <Txt x={labelX} y={Y.sw1 + 22} anchor="end" weight="bold">
-          Γενικός διακόπτης φορτίου
-        </Txt>
-        <Txt x={labelX} y={Y.sw1 + 35} anchor="end">
+        {/* ── Γενικός διακόπτης φορτίου ─────────────────────────────── */}
+        <SwitchSym x={mainX} y1={ZY.sw1} y2={ZY.sw2} kind="disconnector" />
+        <Txt x={labelX} y={ZY.sw1 + 20} anchor="end" weight="bold">Γεν. Διακόπτης φορτίου</Txt>
+        <Txt x={labelX} y={ZY.sw1 + 33} anchor="end">
           {tri ? "4P" : "2P"} {cfg.mainSwitch}A
         </Txt>
-        <Txt x={labelX} y={Y.sw1 + 47} anchor="end" size={8} fill={GREY}>
+        <Txt x={labelX} y={ZY.sw1 + 44} anchor="end" size={7.5} fill={GREY}>
           Hager {mainSwitchCode(cfg)}
         </Txt>
-        <line x1={mainX} y1={Y.sw2} x2={mainX} y2={Y.fuse1} stroke={INK} strokeWidth={1.4} />
+        <line x1={mainX} y1={ZY.sw2} x2={mainX} y2={ZY.fuse1} stroke={INK} strokeWidth={1.4} />
 
-        {/* Main protection (second) */}
+        {/* ── Γενική ασφάλεια / MCB / MCCB ─────────────────────────── */}
         {cfg.protectionType === "fuse" ? (
-          <Fuse x={mainX} y1={Y.fuse1} y2={Y.fuse2} />
+          <Fuse x={mainX} y1={ZY.fuse1} y2={ZY.fuse2} />
         ) : (
-          <SwitchSym x={mainX} y1={Y.fuse1} y2={Y.fuse2} kind="breaker" />
+          <SwitchSym x={mainX} y1={ZY.fuse1} y2={ZY.fuse2} kind="breaker" />
         )}
-        <Txt x={labelX} y={Y.fuse1 + 22} anchor="end" weight="bold">
-          Γενική ασφάλεια
-        </Txt>
-        <Txt x={labelX} y={Y.fuse1 + 35} anchor="end">
+        <Txt x={labelX} y={ZY.fuse1 + 20} anchor="end" weight="bold">Γενική ασφάλεια</Txt>
+        <Txt x={labelX} y={ZY.fuse1 + 33} anchor="end">
           {cfg.protectionType === "fuse"
-            ? `${tri ? "3x" : ""}Φυσίγγιο gG ${fuseFor(cfg.mainFuse).size} ${cfg.mainFuse}A`
+            ? `${tri ? "3×" : ""}Φυσίγγιο gG ${fuseFor(cfg.mainFuse).size} ${cfg.mainFuse}A`
             : cfg.protectionType === "mcb"
               ? `MCB ${tri ? "3P" : "2P"} C${cfg.mainFuse}`
               : `MCCB 3P ${cfg.mainFuse}A 18kA`}
         </Txt>
-        <line x1={mainX} y1={Y.fuse2} x2={mainX} y2={Y.rcd1} stroke={INK} strokeWidth={1.4} />
+        <line x1={mainX} y1={ZY.fuse2} x2={mainX} y2={ZY.junction} stroke={INK} strokeWidth={1.4} />
 
-        {/* Indicator lamps */}
+        {/* ── Ενδεικτικές λυχνίες ───────────────────────────────────── */}
         {cfg.indicatorLamp && (
           <g>
-            <Dot x={mainX} y={Y.junction} />
+            <Dot x={mainX} y={ZY.junction} />
             <line
-              x1={mainX}
-              y1={Y.junction}
-              x2={lampX + (lampCount - 1) * 30}
-              y2={Y.junction}
-              stroke={INK}
-              strokeWidth={1.4}
+              x1={mainX} y1={ZY.junction}
+              x2={lampX + (lampCount - 1) * 32} y2={ZY.junction}
+              stroke={INK} strokeWidth={1.4}
             />
             {Array.from({ length: lampCount }, (_, k) => {
-              const lx = lampX + k * 30;
+              const lx = lampX + k * 32;
               return (
                 <g key={k}>
-                  {k < lampCount - 1 && <Dot x={lx} y={Y.junction} />}
-                  <line
-                    x1={lx}
-                    y1={Y.junction}
-                    x2={lx}
-                    y2={Y.junction + 22}
-                    stroke={INK}
-                    strokeWidth={1.4}
-                  />
-                  <Lamp x={lx} y={Y.junction + 31} />
-                  <line
-                    x1={lx}
-                    y1={Y.junction + 40}
-                    x2={lx}
-                    y2={Y.junction + 52}
-                    stroke={INK}
-                    strokeWidth={1.4}
-                  />
-                  <Txt x={lx} y={Y.junction + 62} anchor="middle" size={8} fill={GREY}>
+                  {k < lampCount - 1 && <Dot x={lx} y={ZY.junction} />}
+                  <line x1={lx} y1={ZY.junction} x2={lx} y2={ZY.junction + 20} stroke={INK} strokeWidth={1.4} />
+                  <Lamp x={lx} y={ZY.junction + 29} />
+                  <line x1={lx} y1={ZY.junction + 38} x2={lx} y2={ZY.junction + 50} stroke={INK} strokeWidth={1.4} />
+                  <Txt x={lx} y={ZY.junction + 60} anchor="middle" size={7.5} fill={GREY}>
                     {tri ? `L${k + 1}` : "L"}-N
                   </Txt>
                 </g>
               );
             })}
-            <Txt x={lampX + (lampCount - 1) * 30 + 18} y={Y.junction + 29} weight="bold">
+            <Txt x={lampX + (lampCount - 1) * 32 + 18} y={ZY.junction + 25} weight="bold">
               {tri ? "Ενδεικτικές λυχνίες" : "Ενδεικτική λυχνία"}
             </Txt>
-            <Txt x={lampX + (lampCount - 1) * 30 + 18} y={Y.junction + 42}>
-              230V
-            </Txt>
+            <Txt x={lampX + (lampCount - 1) * 32 + 18} y={ZY.junction + 38}>230V</Txt>
           </g>
         )}
 
-        {/* RCD */}
+        {/* ── RCD ───────────────────────────────────────────────────── */}
         {cfg.rcdEnabled ? (
           <g>
-            <Rcd x={mainX} y1={Y.rcd1} y2={Y.rcd2} />
-            <Txt x={labelX} y={Y.rcd1 + 30} anchor="end" weight="bold">
-              Ρελέ διαρροής (RCD)
-            </Txt>
-            <Txt x={labelX} y={Y.rcd1 + 43} anchor="end">
-              {rcdLabel(cfg)}
-            </Txt>
-            <Txt x={labelX} y={Y.rcd1 + 55} anchor="end" fill={GREY} size={8}>
+            <Rcd x={mainX} y1={ZY.rcd1} y2={ZY.rcd2} />
+            <Txt x={labelX} y={ZY.rcd1 + 28} anchor="end" weight="bold">Ρελέ διαρροής (RCD)</Txt>
+            <Txt x={labelX} y={ZY.rcd1 + 41} anchor="end">{rcdLabel(cfg)}</Txt>
+            <Txt x={labelX} y={ZY.rcd1 + 53} anchor="end" fill={GREY} size={7.5}>
               Hager {rcdCode(cfg)}
             </Txt>
           </g>
         ) : (
-          <line x1={mainX} y1={Y.rcd1} x2={mainX} y2={Y.rcd2} stroke={INK} strokeWidth={1.4} />
+          <line x1={mainX} y1={ZY.rcd1} x2={mainX} y2={ZY.rcd2} stroke={INK} strokeWidth={1.4} />
         )}
-        <line x1={mainX} y1={Y.rcd2} x2={mainX} y2={Y.bus} stroke={INK} strokeWidth={1.4} />
+        <line x1={mainX} y1={ZY.rcd2} x2={mainX} y2={ZY.bus} stroke={INK} strokeWidth={1.4} />
 
-        {/* Busbar */}
-        <line x1={busLeft} y1={Y.bus} x2={busRight} y2={Y.bus} stroke={INK} strokeWidth={4} />
-        <Dot x={mainX} y={Y.bus} />
-        <Txt x={busLeft - 8} y={Y.bus + 4} anchor="end" size={9} weight="bold">
+        {/* ── Ζυγός L/N ─────────────────────────────────────────────── */}
+        <line x1={busLeft} y1={ZY.bus} x2={busRight} y2={ZY.bus} stroke={INK} strokeWidth={4} />
+        <Dot x={mainX} y={ZY.bus} />
+        <Txt x={busLeft - 10} y={ZY.bus + 4} anchor="end" size={8.5} weight="bold">
           {tri ? "ΖΥΓΟΣ L1-L2-L3-N" : "ΖΥΓΟΣ L-N"}
         </Txt>
 
-        {/* Earth bar */}
+        {/* ── PE bar ────────────────────────────────────────────────── */}
         <line
-          x1={TABLE_LEFT + 30}
-          y1={Y.mcb1}
-          x2={TABLE_LEFT + 30}
-          y2={Y.mcb2 - 4}
-          stroke={INK}
-          strokeWidth={1.4}
+          x1={TABLE_LEFT + 32} y1={ZY.row2 + 10}
+          x2={TABLE_LEFT + 32} y2={ZY.row5}
+          stroke={INK} strokeWidth={1.4}
         />
         <line
-          x1={TABLE_LEFT + 18}
-          y1={Y.mcb1}
-          x2={TABLE_LEFT + 42}
-          y2={Y.mcb1}
-          stroke={INK}
-          strokeWidth={3}
+          x1={TABLE_LEFT + 20} y1={ZY.row2 + 10}
+          x2={TABLE_LEFT + 44} y2={ZY.row2 + 10}
+          stroke={INK} strokeWidth={3}
         />
-        <Earth x={TABLE_LEFT + 30} y={Y.mcb2 - 4} />
-        <Txt x={TABLE_LEFT + 48} y={Y.mcb1 + 4} size={9} weight="bold">
-          PE
-        </Txt>
-        <Txt x={TABLE_LEFT + 48} y={Y.mcb1 + 16} size={8} fill={GREY}>
-          Ζυγός γείωσης
-        </Txt>
+        <Earth x={TABLE_LEFT + 32} y={ZY.row5} />
+        <Txt x={TABLE_LEFT + 52} y={ZY.row2 + 15} size={8.5} weight="bold">PE</Txt>
+        <Txt x={TABLE_LEFT + 52} y={ZY.row2 + 27} size={7.5} fill={GREY}>Ζυγός γείωσης</Txt>
 
-        {/* Circuits */}
+        {/* ── Horizontal zone separators ─────────────────────────────── */}
+        {[ZY.row1, ZY.row2, ZY.row3, ZY.row4, ZY.row5, ZY.row6, ZY.row7, ZY.frameBottom].map((y, idx) => (
+          <line
+            key={idx}
+            x1={CIRC_START}
+            y1={y}
+            x2={circEnd}
+            y2={y}
+            stroke={INK}
+            strokeWidth={idx === 0 || idx === 7 ? 1.4 : 0.5}
+          />
+        ))}
+        {/* Zone labels (left of CIRC_START) */}
+        {[
+          [ZY.row1, ZY.row2, "Κύκλωμα / Φάση"],
+          [ZY.row2, ZY.row3, "MCB (IEC 60617)"],
+          [ZY.row3, ZY.row4, "Αμπέρ / Καμπύλη / Πόλοι"],
+          [ZY.row4, ZY.row5, "Καλώδιο / Διατομή"],
+          [ZY.row5, ZY.row6, "Αγωγοί"],
+          [ZY.row6, ZY.row7, "Φορτίο"],
+          [ZY.row7, ZY.frameBottom, "Ισχύς (kW)"],
+        ].map(([y1, y2, label], idx) => (
+          <Txt
+            key={idx}
+            x={CIRC_START - 8}
+            y={((y1 as number) + (y2 as number)) / 2 + 4}
+            anchor="end"
+            size={8}
+            fill={GREY}
+          >
+            {label as string}
+          </Txt>
+        ))}
+
+        {/* ── No circuits placeholder ───────────────────────────────── */}
         {n === 0 && (
-          <Txt x={(busLeft + busRight) / 2} y={Y.mcb1 + 34} anchor="middle" fill={GREY} size={11}>
+          <Txt x={(busLeft + busRight) / 2} y={ZY.row2 + 30} anchor="middle" fill={GREY} size={11}>
             Προσθέστε γραμμές από τη φόρμα
           </Txt>
         )}
-        {cfg.circuits.map((c, i) => {
+
+        {/* ── Circuit columns ───────────────────────────────────────── */}
+        {circuits.map((c, i) => {
           const x = cx(i);
+          const kw = estimateCircuitPowerKw(c);
           return (
             <g key={c.id}>
-              <Dot x={x} y={Y.bus} />
-              <line x1={x} y1={Y.bus} x2={x} y2={Y.mcb1} stroke={INK} strokeWidth={1.4} />
-              <SwitchSym x={x} y1={Y.mcb1} y2={Y.mcb2} kind="breaker" />
-              <Txt x={x + 9} y={Y.mcb1 + 24} size={11} weight="bold">
-                {c.curve}
-                {c.amps}
+              {/* Vertical column separator */}
+              <line
+                x1={CIRC_START + COL_W * i} y1={ZY.row1}
+                x2={CIRC_START + COL_W * i} y2={ZY.frameBottom}
+                stroke={INK} strokeWidth={i === 0 ? 1.2 : 0.5}
+              />
+
+              {/* Bus drop */}
+              <Dot x={x} y={ZY.bus} />
+              <line x1={x} y1={ZY.bus} x2={x} y2={ZY.row2} stroke={INK} strokeWidth={1.4} />
+
+              {/* Zone 1: Circuit code / phase */}
+              <Txt x={x} y={ZY.row1 + 10} anchor="middle" weight="bold" size={12}>
+                {circuitCode(circuitOffset + i)}
               </Txt>
-              <Txt x={x + 9} y={Y.mcb1 + 36} size={8} fill={GREY}>
+              <Txt x={x} y={ZY.row1 + 22} anchor="middle" size={8.5} fill={GREY}>
+                {phaseLabel(c)}
+              </Txt>
+
+              {/* Zone 2: MCB symbol */}
+              <SwitchSym x={x} y1={ZY.row2 + 2} y2={ZY.row3 - 2} kind="breaker" />
+
+              {/* Zone 3: Amps / Curve / Poles */}
+              <Txt x={x} y={ZY.row3 + 11} anchor="middle" weight="bold" size={11}>
+                {c.curve}{c.amps}A
+              </Txt>
+              <Txt x={x} y={ZY.row3 + 22} anchor="middle" size={8} fill={GREY}>
                 {c.poles}
               </Txt>
-              <line x1={x} y1={Y.mcb2} x2={x} y2={Y.arrow - 6} stroke={INK} strokeWidth={1.4} />
-              <Ticks x={x} y={Y.ticksOut} count={cableCores(c.cable)} />
-              <ArrowDown x={x} y={Y.arrow} />
+
+              {/* Zone 4: Cable */}
+              <Txt x={x} y={ZY.row4 + 16} anchor="middle" size={9.5}>
+                NYM {c.cable} mm²
+              </Txt>
+
+              {/* Zone 5: Ticks out */}
+              <Ticks x={x} y={ZY.row5 + 10} count={cableCores(c.cable)} />
+              <line x1={x} y1={ZY.row5 + 18} x2={x} y2={ZY.row6 + 10} stroke={INK} strokeWidth={1.4} />
+
+              {/* Zone 6: Load label (rotated) */}
+              <ArrowDown x={x} y={ZY.row6 + 48} />
+              <Txt x={x + 4} y={ZY.row6 + 46} rotate={-90} size={10}>
+                {clip(c.description || "—", 20)}
+              </Txt>
+
+              {/* Zone 7: kW */}
+              <Txt x={x} y={ZY.row7 + 16} anchor="middle" size={9}>
+                {kw.toFixed(2)} kW
+              </Txt>
             </g>
           );
         })}
 
-        {/* Circuit table */}
+        {/* Right column border */}
+        {n > 0 && (
+          <line
+            x1={circEnd} y1={ZY.row1}
+            x2={circEnd} y2={ZY.frameBottom}
+            stroke={INK} strokeWidth={1.2}
+          />
+        )}
+
+        {/* ── BOM table ────────────────────────────────────────────── */}
         {n > 0 && (
           <g>
-            {[0, 1, 2, 3, 4, 5].map((r) => (
-              <line
-                key={r}
-                x1={TABLE_LEFT}
-                y1={rowY(r)}
-                x2={circEnd}
-                y2={rowY(r)}
-                stroke={INK}
-                strokeWidth={r === 0 ? 1.2 : 0.6}
-              />
+            {/* Horizontal header lines */}
+            {TABLE_ROWS.map((h, r) => (
+              <g key={h}>
+                <line
+                  x1={TABLE_LEFT} y1={rowY(r)}
+                  x2={circEnd} y2={rowY(r)}
+                  stroke={INK} strokeWidth={r === 0 ? 1.2 : 0.5}
+                />
+                <Txt x={TABLE_LEFT + 6} y={rowY(r) + 15} size={8.5} weight="bold">
+                  {h}
+                </Txt>
+              </g>
             ))}
+            {/* Description row (tall) */}
             <line
-              x1={TABLE_LEFT}
-              y1={tableBottom}
-              x2={circEnd}
-              y2={tableBottom}
-              stroke={INK}
-              strokeWidth={1.2}
+              x1={TABLE_LEFT} y1={descRowY}
+              x2={circEnd} y2={descRowY}
+              stroke={INK} strokeWidth={1.2}
             />
+            <Txt x={TABLE_LEFT + 6} y={descRowY + 20} size={8.5} weight="bold">Περιγραφή</Txt>
             <line
-              x1={TABLE_LEFT}
-              y1={Y.table}
-              x2={TABLE_LEFT}
-              y2={tableBottom}
-              stroke={INK}
-              strokeWidth={1.2}
+              x1={TABLE_LEFT} y1={tableBottom}
+              x2={circEnd} y2={tableBottom}
+              stroke={INK} strokeWidth={1.2}
             />
+            {/* Left border */}
+            <line
+              x1={TABLE_LEFT} y1={rowY(0)}
+              x2={TABLE_LEFT} y2={tableBottom}
+              stroke={INK} strokeWidth={1.2}
+            />
+            {/* Column dividers */}
             {Array.from({ length: n + 1 }, (_, k) => (
               <line
                 key={k}
-                x1={CIRC_START + k * COL}
-                y1={Y.table}
-                x2={CIRC_START + k * COL}
-                y2={tableBottom}
+                x1={CIRC_START + k * COL_W} y1={rowY(0)}
+                x2={CIRC_START + k * COL_W} y2={tableBottom}
                 stroke={INK}
-                strokeWidth={k === 0 || k === n ? 1.2 : 0.6}
+                strokeWidth={k === 0 || k === n ? 1.2 : 0.5}
               />
             ))}
-            {["Κύκλωμα", "Προστασία", "Κωδ. Hager", "Καλώδιο (mm²)", "Φάση", "Περιγραφή"].map(
-              (h, r) => (
-                <Txt
-                  key={h}
-                  x={TABLE_LEFT + 8}
-                  y={rowY(r) + (r === 5 ? 20 : 17)}
-                  size={9}
-                  weight="bold"
-                >
-                  {h}
-                </Txt>
-              ),
-            )}
-            {cfg.circuits.map((c, i) => {
+            {/* Data cells */}
+            {circuits.map((c, i) => {
               const x = cx(i);
+              const absIdx = circuitOffset + i;
+              const kw = estimateCircuitPowerKw(c);
               return (
                 <g key={c.id}>
-                  <Txt x={x} y={rowY(0) + 17} anchor="middle" weight="bold" size={11}>
-                    {circuitCode(i)}
+                  <Txt x={x} y={rowY(0) + 16} anchor="middle" weight="bold" size={11}>
+                    {circuitCode(absIdx)}
                   </Txt>
-                  <Txt x={x} y={rowY(1) + 17} anchor="middle">
-                    {c.curve}
-                    {c.amps}A {c.poles}
+                  <Txt x={x} y={rowY(1) + 16} anchor="middle" size={9}>
+                    {c.curve}{c.amps}A
                   </Txt>
-                  <Txt x={x} y={rowY(2) + 17} anchor="middle" size={9}>
-                    {mcbCode(c)}
+                  <Txt x={x} y={rowY(2) + 16} anchor="middle" size={9}>
+                    {c.poles}
                   </Txt>
-                  <Txt x={x} y={rowY(3) + 17} anchor="middle">
+                  <Txt x={x} y={rowY(3) + 16} anchor="middle" size={9}>
                     NYM {c.cable}
                   </Txt>
-                  <Txt x={x} y={rowY(4) + 17} anchor="middle">
+                  <Txt x={x} y={rowY(4) + 16} anchor="middle" size={9}>
                     {phaseLabel(c)}
                   </Txt>
-                  <Txt x={x + 4} y={tableBottom - 8} rotate={-90} size={11}>
-                    {clip(c.description || "—", 22)}
+                  <Txt x={x} y={rowY(5) + 16} anchor="middle" size={9}>
+                    {kw.toFixed(2)}
+                  </Txt>
+                  <Txt x={x + 4} y={tableBottom - 6} rotate={-90} size={10}>
+                    {clip(c.description || "—", 24)}
                   </Txt>
                 </g>
               );
@@ -410,125 +658,290 @@ export const Diagram = forwardRef<SVGSVGElement, { cfg: PanelConfig; scale: numb
           </g>
         )}
 
-        {/* Legend */}
-        <g>
-          <Txt x={TABLE_LEFT} y={tbY + 10} size={9} weight="bold">
-            ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ (IEC 60617)
-          </Txt>
-          {(
-            [
-              ["fuse", "Ασφάλεια τήξεως"],
-              ["switch", "Διακόπτης φορτίου"],
-              ["mcb", "MCB / MCCB"],
-              ["rcd", "Ρελέ διαρροής"],
-              ["lamp", "Ενδεικτική λυχνία"],
-            ] as const
-          ).map(([kind, label], k) => {
-            const ix = TABLE_LEFT + 10 + k * 112;
-            const iy = tbY + 22;
-            return (
-              <g key={kind}>
-                <g transform={`translate(${ix} ${iy}) scale(0.72)`}>
-                  {kind === "fuse" && <Fuse x={0} y1={0} y2={56} />}
-                  {kind === "switch" && <SwitchSym x={0} y1={0} y2={56} kind="disconnector" />}
-                  {kind === "mcb" && <SwitchSym x={0} y1={0} y2={56} kind="breaker" />}
-                  {kind === "rcd" && <Rcd x={0} y1={-6} y2={62} />}
-                  {kind === "lamp" && (
-                    <g>
-                      <line x1={0} y1={0} x2={0} y2={56} stroke={INK} strokeWidth={1.4} />
-                      <Lamp x={0} y={28} />
-                    </g>
-                  )}
-                </g>
-                <Txt x={ix + 22} y={iy + 24} size={9}>
-                  {label}
-                </Txt>
-              </g>
-            );
-          })}
-        </g>
+        {/* ── Legend reference or inline note ───────────────────────── */}
+        {isPaginated ? (
+          <g>
+            <Txt x={TABLE_LEFT} y={ZY.title + 14} size={9} weight="bold">
+              ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ &amp; ΚΑΤΑΝΟΜΗ ΦΟΡΤΙΩΝ
+            </Txt>
+            <Txt x={TABLE_LEFT} y={ZY.title + 30} size={8.5} fill={GREY}>
+              Βλέπε ξεχωριστή σελίδα Α4 στο τέλος (Φύλλο {totalPages}/{totalPages}).
+            </Txt>
+            <Txt x={TABLE_LEFT} y={ZY.title + 46} size={8} fill={GREY}>
+              Σύνολο γραμμών πίνακα: {cfg.circuits.length} · Σελίδα {pageNumber} από {totalPages}
+            </Txt>
+          </g>
+        ) : (
+          <InlineLegend cfg={cfg} y={ZY.title} />
+        )}
 
-        {/* Title block */}
-        <g>
-          <rect
-            x={tbX}
-            y={tbY}
-            width={tbW}
-            height={tbH}
-            fill="#ffffff"
-            stroke={INK}
-            strokeWidth={1.4}
-          />
-          <line
-            x1={tbX + 270}
-            y1={tbY}
-            x2={tbX + 270}
-            y2={tbY + tbH}
-            stroke={INK}
-            strokeWidth={1}
-          />
-          {[1, 2, 3].map((r) => (
-            <line
-              key={r}
-              x1={tbX}
-              y1={tbY + (tbH / 4) * r}
-              x2={tbX + 270}
-              y2={tbY + (tbH / 4) * r}
-              stroke={INK}
-              strokeWidth={0.6}
-            />
-          ))}
-          {(
-            [
-              ["ΕΡΓΟ", cfg.project],
-              ["ΠΙΝΑΚΑΣ", cfg.panelName],
-              ["ΜΕΛΕΤΗΤΗΣ", cfg.designer],
-              ["ΗΜΕΡΟΜΗΝΙΑ", cfg.date],
-            ] as const
-          ).map(([k, v], r) => (
-            <g key={k}>
-              <Txt x={tbX + 6} y={tbY + (tbH / 4) * r + 13} size={7} fill={GREY} weight="bold">
-                {k}
-              </Txt>
-              <Txt x={tbX + 74} y={tbY + (tbH / 4) * r + 13} size={10}>
-                {clip(v || "—", 32)}
-              </Txt>
-            </g>
-          ))}
-          {stampImage ? (
-            <g>
-              <Txt x={tbX + 345} y={tbY + 12} anchor="middle" size={8} weight="bold">
-                ΣΦΡΑΓΙΔΑ – ΥΠΟΓΡΑΦΗ
-              </Txt>
-              <image
-                href={stampImage}
-                x={tbX + 276}
-                y={tbY + 18}
-                width={138}
-                height={tbH - 24}
-                preserveAspectRatio="xMidYMid meet"
-              >
-                <title>Ψηφιακή σφραγίδα και υπογραφή εγκαταστάτη</title>
-              </image>
-            </g>
-          ) : (
-            <g>
-              <Txt x={tbX + 345} y={tbY + 24} anchor="middle" size={11} weight="bold">
-                ΜΟΝΟΓΡΑΜΜΙΚΟ
-              </Txt>
-              <Txt x={tbX + 345} y={tbY + 38} anchor="middle" size={11} weight="bold">
-                ΔΙΑΓΡΑΜΜΑ
-              </Txt>
-              <Txt x={tbX + 345} y={tbY + 54} anchor="middle" size={8} fill={GREY}>
-                Σύμβολα κατά IEC 60617
-              </Txt>
-              <Txt x={tbX + 345} y={tbY + 68} anchor="middle" size={8} fill={GREY}>
-                Φύλλο 1/1 · Χωρίς κλίμακα
-              </Txt>
-            </g>
-          )}
-        </g>
+        <TitleBlock
+          cfg={cfg}
+          installer={installer}
+          width={W}
+          pageNumber={pageNumber}
+          totalPages={totalPages}
+        />
       </svg>
+    </div>
+  );
+});
+
+// ── Inline legend (single-page panels) ──────────────────────────────────────
+function InlineLegend({ cfg, y }: { cfg: PanelConfig; y: number }) {
+  const usage = computeLegendUsage(cfg);
+  const items = legendItems(usage);
+  const colW = 110;
+  return (
+    <g>
+      <Txt x={TABLE_LEFT} y={y + 10} size={9} weight="bold">
+        ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ (IEC 60617)
+      </Txt>
+      {items.slice(0, 7).map(([kind, label], k) => {
+        const ix = TABLE_LEFT + 10 + k * colW;
+        const iy = y + 24;
+        return (
+          <g key={kind}>
+            <g transform={`translate(${ix} ${iy}) scale(0.68)`}>
+              <LegendSymbol kind={kind} x={0} y={0} />
+            </g>
+            <Txt x={ix + 24} y={iy + 22} size={8}>{label}</Txt>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+// ── Phase load computation ───────────────────────────────────────────────────
+function computePhaseLoads(cfg: PanelConfig): { phase: string; kw: number; lines: number }[] {
+  if (cfg.supply === "mono") {
+    return [
+      {
+        phase: "L",
+        kw: cfg.circuits.reduce((sum, c) => sum + estimateCircuitPowerKw(c), 0),
+        lines: cfg.circuits.length,
+      },
+    ];
+  }
+  const loads = [
+    { phase: "L1", kw: 0, lines: 0 },
+    { phase: "L2", kw: 0, lines: 0 },
+    { phase: "L3", kw: 0, lines: 0 },
+  ];
+  cfg.circuits.forEach((c, index) => {
+    const power = estimateCircuitPowerKw(c);
+    if (c.poles === "3P" || c.phase === "L123") {
+      loads.forEach((load) => { load.kw += power / 3; load.lines += 1; });
+      return;
+    }
+    const fallbackPhase = `L${(index % 3) + 1}`;
+    const phase = c.phase === "L" ? fallbackPhase : c.phase;
+    const target = loads.find((l) => l.phase === phase) ?? loads[0]!;
+    target.kw += power;
+    target.lines += 1;
+  });
+  return loads;
+}
+
+// ── Legend + Load sheet (last page when paginated) ───────────────────────────
+function LegendSheetSvg({
+  cfg,
+  installer,
+  pageNumber,
+  totalPages,
+  scale,
+}: {
+  cfg: PanelConfig;
+  installer: Installer;
+  pageNumber: number;
+  totalPages: number;
+  scale: number | "fit";
+}) {
+  const W = 1180;
+  const H = ZY.height;
+  const width = scale === "fit" ? "100%" : `${Math.round(W * scale)}px`;
+  const loads = computePhaseLoads(cfg);
+  const totalKw = cfg.circuits.reduce((sum, c) => sum + estimateCircuitPowerKw(c), 0);
+  const usage = computeLegendUsage(cfg);
+  const items = legendItems(usage);
+
+  const LEGEND_ROW_H = 68;
+  const LEGEND_LEFT = TABLE_LEFT;
+  const LEGEND_COL_W = 530;
+  const LOAD_LEFT = 630;
+
+  return (
+    <div className="diagram-page bg-white shadow-sheet print:shadow-none">
+      <svg
+        data-diagram-page="legend"
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox={`0 0 ${W} ${H}`}
+        width={W}
+        height={H}
+        style={{ width, height: "auto", display: "block" }}
+        fontFamily={FONT}
+        role="img"
+        aria-label={`Υπόμνημα συμβόλων και πίνακας φορτίων — Φύλλο ${pageNumber} από ${totalPages}`}
+      >
+        <SheetFrame width={W} height={H} />
+
+        <Txt x={TABLE_LEFT} y={56} size={15} weight="bold">
+          ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ (IEC 60617) &amp; ΚΑΤΑΝΟΜΗ ΦΟΡΤΙΩΝ
+        </Txt>
+        <Txt x={TABLE_LEFT} y={74} size={10} fill={GREY}>
+          {clip(cfg.panelName || "Πίνακας", 52)} · {supplyLabel(cfg.supply)} · {cfg.circuits.length}{" "}
+          αναχωρήσεις · Φύλλο {pageNumber}/{totalPages}
+        </Txt>
+
+        {/* ── Left column: dynamic IEC legend ─────────────────────── */}
+        <Txt x={LEGEND_LEFT} y={112} size={11} weight="bold">ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ</Txt>
+        {items.map(([kind, label], idx) => {
+          const y0 = 130 + idx * LEGEND_ROW_H;
+          return (
+            <g key={kind}>
+              <rect
+                x={LEGEND_LEFT} y={y0}
+                width={LEGEND_COL_W} height={LEGEND_ROW_H - 4}
+                fill="#ffffff" stroke={INK} strokeWidth={0.7}
+              />
+              {/* Symbol centred at x=LEGEND_LEFT+36 */}
+              <g transform={`translate(${LEGEND_LEFT + 36} ${y0 + 8}) scale(0.72)`}>
+                <LegendSymbol kind={kind} x={0} y={0} />
+              </g>
+              <Txt x={LEGEND_LEFT + 80} y={y0 + 32} size={10} weight="bold">{label}</Txt>
+            </g>
+          );
+        })}
+
+        {/* ── Right column: phase loads table ──────────────────────── */}
+        <Txt x={LOAD_LEFT} y={112} size={11} weight="bold">
+          ΚΑΤΑΝΟΜΗ ΕΚΤΙΜΩΜΕΝΟΥ ΦΟΡΤΙΟΥ ΑΝΑ ΦΑΣΗ
+        </Txt>
+        <rect
+          x={LOAD_LEFT} y={130}
+          width={490} height={38 + loads.length * 38}
+          fill="#ffffff" stroke={INK} strokeWidth={0.9}
+        />
+        {[130, 170].map((y) => (
+          <line key={y} x1={LOAD_LEFT} y1={y} x2={LOAD_LEFT + 490} y2={y} stroke={INK} strokeWidth={0.6} />
+        ))}
+        <line x1={LOAD_LEFT + 130} y1={130} x2={LOAD_LEFT + 130} y2={130 + 38 + loads.length * 38} stroke={INK} strokeWidth={0.6} />
+        <line x1={LOAD_LEFT + 320} y1={130} x2={LOAD_LEFT + 320} y2={130 + 38 + loads.length * 38} stroke={INK} strokeWidth={0.6} />
+        <Txt x={LOAD_LEFT + 65} y={155} anchor="middle" size={9} weight="bold">Φάση</Txt>
+        <Txt x={LOAD_LEFT + 225} y={155} anchor="middle" size={9} weight="bold">Pεκτ. (kW)</Txt>
+        <Txt x={LOAD_LEFT + 405} y={155} anchor="middle" size={9} weight="bold">Αναχωρήσεις</Txt>
+        {loads.map((load, idx) => {
+          const y = 170 + idx * 38;
+          return (
+            <g key={load.phase}>
+              <line x1={LOAD_LEFT} y1={y} x2={LOAD_LEFT + 490} y2={y} stroke={INK} strokeWidth={0.5} />
+              <Txt x={LOAD_LEFT + 65} y={y + 24} anchor="middle" size={10} weight="bold">{load.phase}</Txt>
+              <Txt x={LOAD_LEFT + 225} y={y + 24} anchor="middle" size={10}>{load.kw.toFixed(2)}</Txt>
+              <Txt x={LOAD_LEFT + 405} y={y + 24} anchor="middle" size={10}>{load.lines}</Txt>
+            </g>
+          );
+        })}
+        <Txt x={LOAD_LEFT} y={210 + loads.length * 38} size={10.5} weight="bold">
+          Συνολική εκτιμώμενη ισχύς πίνακα: {totalKw.toFixed(2)} kW
+        </Txt>
+        {cfg.supply === "tri" && (
+          <Txt x={LOAD_LEFT} y={228 + loads.length * 38} size={8} fill={GREY}>
+            Τριπολικές γραμμές επιμερίζονται ισόποσα στις φάσεις L1, L2, L3.
+          </Txt>
+        )}
+
+        {/* Construction note box */}
+        <rect
+          x={LOAD_LEFT} y={270 + loads.length * 38}
+          width={490} height={120}
+          fill="#ffffff" stroke={INK} strokeWidth={0.9}
+        />
+        <Txt x={LOAD_LEFT + 16} y={294 + loads.length * 38} size={9.5} weight="bold">
+          ΣΤΟΙΧΕΙΑ ΚΑΤΑΣΚΕΥΗΣ &amp; ΠΡΟΣΤΑΣΙΑΣ ΠΙΝΑΚΑ
+        </Txt>
+        <Txt x={LOAD_LEFT + 16} y={318 + loads.length * 38} size={9}>
+          Τύπος πίνακα: □ Επίτοιχος □ Χωνευτός (IP: ______)
+        </Txt>
+        <Txt x={LOAD_LEFT + 16} y={342 + loads.length * 38} size={9}>
+          Γεν. Διακόπτης: {cfg.mainSwitch}A · Γεν. Ασφάλεια: {cfg.mainFuse}A
+        </Txt>
+        <Txt x={LOAD_LEFT + 16} y={366 + loads.length * 38} size={9}>
+          Ρελέ Διαρροής: {cfg.rcdEnabled ? rcdLabel(cfg) : "Χωρίς ΔΔΡ"}
+        </Txt>
+
+        <Txt x={TABLE_LEFT} y={ZY.title + 24} size={8.5} fill={GREY}>
+          Ηλεκτρολογικό μονογραμμικό σχέδιο κατά ΕΛΟΤ 60364 / HD 384 — Πλήρες σύνολο {totalPages} φύλλων Α4.
+        </Txt>
+
+        <TitleBlock
+          cfg={cfg}
+          installer={installer}
+          width={W}
+          pageNumber={pageNumber}
+          totalPages={totalPages}
+        />
+      </svg>
+    </div>
+  );
+}
+
+// ── Main exported component ──────────────────────────────────────────────────
+export const Diagram = forwardRef<SVGSVGElement, { cfg: PanelConfig; scale: number | "fit" }>(
+  function Diagram({ cfg, scale }, ref) {
+    const [installer, setInstaller] = useState<Installer>(emptyInstaller);
+    useEffect(() => {
+      setInstaller(loadInstaller());
+    }, []);
+
+    if (!shouldPaginateDiagram(cfg.circuits.length)) {
+      return (
+        <CircuitSheetSvg
+          ref={ref}
+          cfg={cfg}
+          installer={installer}
+          circuits={cfg.circuits}
+          circuitOffset={0}
+          pageNumber={1}
+          totalPages={1}
+          isPaginated={false}
+          scale={scale}
+        />
+      );
+    }
+
+    const pages = paginateCircuitPages(cfg.circuits, CIRCUITS_PER_DIAGRAM_PAGE);
+    const totalPages = pages.length + 1;
+    let offset = 0;
+
+    return (
+      <div className="space-y-6 print:space-y-0">
+        {pages.map((circuits, idx) => {
+          const currentOffset = offset;
+          offset += circuits.length;
+          return (
+            <CircuitSheetSvg
+              key={`diagram-sheet-${idx}`}
+              ref={idx === 0 ? ref : undefined}
+              cfg={cfg}
+              installer={installer}
+              circuits={circuits}
+              circuitOffset={currentOffset}
+              pageNumber={idx + 1}
+              totalPages={totalPages}
+              isPaginated
+              scale={scale}
+            />
+          );
+        })}
+        <LegendSheetSvg
+          cfg={cfg}
+          installer={installer}
+          pageNumber={totalPages}
+          totalPages={totalPages}
+          scale={scale}
+        />
+      </div>
     );
   },
 );

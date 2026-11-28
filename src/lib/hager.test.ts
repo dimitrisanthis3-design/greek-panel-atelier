@@ -52,7 +52,7 @@ describe("buildBom", () => {
       "MBN110x1",
       "MCN116x2",
       "MCN525x1",
-      "MCN120x1",
+      "MCN520x1",
       "KDN263Ax1",
     ]);
   });
