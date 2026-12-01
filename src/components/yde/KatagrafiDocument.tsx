@@ -1,11 +1,10 @@
-import { useState } from "react";
-import {
-  resolveKatagrafiData,
-  type KatagrafiData,
-  type KatagrafiRowKey,
-} from "@/lib/katagrafi";
+import { Loader2, Sparkles } from "lucide-react";
+import { useRef, useState, type ChangeEvent } from "react";
+import { toast } from "sonner";
+import { resolveKatagrafiData, type KatagrafiData, type KatagrafiRowKey } from "@/lib/katagrafi";
 import type { PanelConfig } from "@/lib/panel";
 import { stampLines } from "@/lib/protocol";
+import { floorplanToKatagrafi, scanFloorplan } from "@/lib/scan-floorplan";
 import {
   INSTALLATION_USE_CATEGORIES,
   grNum,
@@ -292,6 +291,69 @@ export function KatagrafiDocument({
   // Διαχείριση στηλών χώρων (προεπιλογή 9 αυθεντικοί χώροι)
   const [columnCount, setColumnCount] = useState(9);
 
+  // Κατάσταση ανάλυσης κάτοψης με AI
+  const floorplanInputRef = useRef<HTMLInputElement>(null);
+  const [isScanningFloorplan, setIsScanningFloorplan] = useState(false);
+  const [floorplanStatus, setFloorplanStatus] = useState<{
+    type: "success" | "error";
+    message: string;
+  } | null>(null);
+
+  const handleFloorplanFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !onChangeData) return;
+
+    setIsScanningFloorplan(true);
+    setFloorplanStatus(null);
+
+    try {
+      const res = await scanFloorplan(file);
+      if (!res.ok) {
+        setFloorplanStatus({ type: "error", message: res.error });
+        toast.error(res.error);
+        return;
+      }
+
+      if (res.result.rooms.length === 0) {
+        const emptyMsg =
+          "Δεν αναγνωρίστηκαν χώροι ή ηλεκτρολογικά σύμβολα στην κάτοψη. Δοκιμάστε πιο καθαρή λήψη ή PDF.";
+        setFloorplanStatus({ type: "error", message: emptyMsg });
+        toast.error(emptyMsg);
+        return;
+      }
+
+      const nextData = floorplanToKatagrafi(res.result);
+      const tableStandardKeys = new Set(
+        TABLE_ROW_DEFS.map((r) => r.standardKey).filter((k): k is KatagrafiRowKey => Boolean(k)),
+      );
+      const totalItems = nextData.rows
+        .filter((row) => tableStandardKeys.has(row.key))
+        .reduce(
+          (sum, row) =>
+            sum + nextData.rooms.reduce((rowSum, rm) => rowSum + (row.counts[rm.id] ?? 0), 0),
+          0,
+        );
+
+      setExtraCounts({});
+      setColumnCount(Math.max(1, Math.min(20, nextData.rooms.length)));
+      onChangeData(nextData);
+
+      const roomCount = nextData.rooms.length;
+      const roomsLabel = roomCount === 1 ? "1 χώρος" : `${roomCount} χώροι`;
+      const itemsLabel = totalItems === 1 ? "1 στοιχείο" : `${totalItems} στοιχεία`;
+      const successMsg = `Επιτυχής εισαγωγή κάτοψης: καταχωρήθηκαν ${roomsLabel} και ${itemsLabel}.`;
+      setFloorplanStatus({ type: "success", message: successMsg });
+      toast.success(successMsg);
+    } catch {
+      const errMsg = "Προέκυψε σφάλμα κατά την ανάλυση της κάτοψης. Δοκιμάστε ξανά.";
+      setFloorplanStatus({ type: "error", message: errMsg });
+      toast.error(errMsg);
+    } finally {
+      setIsScanningFloorplan(false);
+    }
+  };
+
   const displayRooms: { id: string; name: string }[] = [];
   for (let i = 0; i < columnCount; i++) {
     const existing = data.rooms[i];
@@ -434,17 +496,44 @@ export function KatagrafiDocument({
         <span className="text-[9px] text-black">Σελίδα&nbsp; 1 &nbsp;από 1 &nbsp;…...</span>
       </div>
 
-      {/* 2. Κουμπιά προσθήκης/αφαίρεσης στηλών χώρων (εκτός εκτύπωσης) */}
-      <div className="mb-1 flex items-center justify-between print:hidden">
+      {/* 2. Κουμπιά προσθήκης/αφαίρεσης στηλών χώρων & εισαγωγής κάτοψης με AI (εκτός εκτύπωσης) */}
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 print:hidden">
         <div className="flex items-center gap-1.5 text-[8px] text-neutral-600">
           <span className="font-semibold text-black">Στήλες χώρων ({displayRooms.length}):</span>
           <span>{displayRooms.map((r) => r.name).filter(Boolean).join(", ")}</span>
         </div>
         <div className="flex items-center gap-1">
+          <input
+            ref={floorplanInputRef}
+            type="file"
+            accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+            onChange={handleFloorplanFileChange}
+            className="hidden"
+            aria-label="Επιλογή αρχείου κάτοψης (PDF, JPG, PNG)"
+          />
+          <button
+            type="button"
+            onClick={() => floorplanInputRef.current?.click()}
+            disabled={isScanningFloorplan || !editable}
+            className="inline-flex items-center gap-1 rounded border border-sky-600 bg-sky-50 px-2 py-0.5 text-[7.5px] font-semibold text-sky-900 shadow-xs hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50"
+            title="Αυτόματη αναγνώριση χώρων και ηλεκτρολογικών συμβόλων από κάτοψη PDF, JPG ή PNG"
+          >
+            {isScanningFloorplan ? (
+              <>
+                <Loader2 className="h-3 w-3 animate-spin" />
+                <span>Ανάλυση κάτοψης...</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-3 w-3" />
+                <span>Εισαγωγή Κάτοψης (PDF / Εικόνα) με AI</span>
+              </>
+            )}
+          </button>
           <button
             type="button"
             onClick={handleRemoveColumn}
-            disabled={columnCount <= 1}
+            disabled={columnCount <= 1 || isScanningFloorplan}
             className="inline-flex items-center rounded border border-neutral-300 bg-white px-2 py-0.5 text-[7.5px] font-semibold text-neutral-700 shadow-xs hover:bg-neutral-100 disabled:opacity-40"
             title="Αφαίρεση τελευταίας στήλης"
           >
@@ -453,7 +542,7 @@ export function KatagrafiDocument({
           <button
             type="button"
             onClick={handleAddColumn}
-            disabled={columnCount >= 12}
+            disabled={columnCount >= 12 || isScanningFloorplan}
             className="inline-flex items-center rounded border border-neutral-300 bg-white px-2 py-0.5 text-[7.5px] font-semibold text-neutral-700 shadow-xs hover:bg-neutral-100 disabled:opacity-40"
             title="Προσθήκη νέας στήλης"
           >
@@ -461,6 +550,27 @@ export function KatagrafiDocument({
           </button>
         </div>
       </div>
+
+      {floorplanStatus && (
+        <div
+          role="status"
+          className={`mb-1.5 flex items-center justify-between gap-2 rounded border px-2 py-1 text-[8.5px] print:hidden ${
+            floorplanStatus.type === "error"
+              ? "border-red-300 bg-red-50 text-red-800"
+              : "border-emerald-300 bg-emerald-50 text-emerald-900"
+          }`}
+        >
+          <span>{floorplanStatus.message}</span>
+          <button
+            type="button"
+            onClick={() => setFloorplanStatus(null)}
+            className="shrink-0 font-bold opacity-70 hover:opacity-100"
+            aria-label="Κλείσιμο μηνύματος"
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* 3. Πάνω πλαίσιο στοιχείων (100% επίσημη διάταξη με δυναμικά πεδία) */}
       <table className="w-full border-collapse border-[1.5px] border-black text-[8.5px] leading-tight">

@@ -10,7 +10,9 @@ export const GEMINI_MODEL = "gemini-3-flash-preview";
 /** Used when the main model answers 404 (not available on this key yet). */
 export const GEMINI_FALLBACK_MODEL = "gemini-3.8-flash";
 
-export type ScanResponse = { ok: true; result: ScanResult } | { ok: false; error: string };
+export type GeminiResult<T> = { ok: true; result: T } | { ok: false; error: string };
+export type ScanResponse = GeminiResult<ScanResult>;
+export type GeminiPart = { inlineData: { mimeType: string; data: string } } | { text: string };
 
 interface GeminiResponse {
   candidates?: { content?: { parts?: { text?: string }[] } }[];
@@ -20,10 +22,17 @@ interface GeminiResponse {
 /** Call Gemini directly from the browser with the user's own API key. */
 export async function scanWithGemini(
   apiKey: string,
-  mimeType: "image/jpeg" | "application/pdf",
+  mimeType: "image/jpeg" | "image/png" | "application/pdf",
   base64: string,
 ): Promise<ScanResponse> {
-  return requestGemini(apiKey, [{ inlineData: { mimeType, data: base64 } }, { text: SCAN_PROMPT }]);
+  return requestGeminiJson({
+    apiKey,
+    parts: [{ inlineData: { mimeType, data: base64 } }, { text: SCAN_PROMPT }],
+    responseSchema: GEMINI_RESPONSE_SCHEMA,
+    parse: parseScanResult,
+    emptyResultError:
+      "Δεν αναγνωρίστηκαν στοιχεία πίνακα. Προσθέστε περισσότερες λεπτομέρειες και δοκιμάστε ξανά.",
+  });
 }
 
 /** Send a natural-language panel description without attaching media. */
@@ -31,13 +40,30 @@ export async function describePanelWithGemini(
   apiKey: string,
   description: string,
 ): Promise<ScanResponse> {
-  return requestGemini(apiKey, [{ text: `${VOICE_SCAN_PROMPT}\n${description.trim()}` }]);
+  return requestGeminiJson({
+    apiKey,
+    parts: [{ text: `${VOICE_SCAN_PROMPT}\n${description.trim()}` }],
+    responseSchema: GEMINI_RESPONSE_SCHEMA,
+    parse: parseScanResult,
+    emptyResultError:
+      "Δεν αναγνωρίστηκαν στοιχεία πίνακα. Προσθέστε περισσότερες λεπτομέρειες και δοκιμάστε ξανά.",
+  });
 }
 
-async function requestGemini(
-  apiKey: string,
-  parts: ({ inlineData: { mimeType: string; data: string } } | { text: string })[],
-): Promise<ScanResponse> {
+/** Shared Gemini generateContent request with model fallback and structured JSON parsing. */
+export async function requestGeminiJson<T>({
+  apiKey,
+  parts,
+  responseSchema,
+  parse,
+  emptyResultError,
+}: {
+  apiKey: string;
+  parts: GeminiPart[];
+  responseSchema: unknown;
+  parse: (raw: unknown) => T | null;
+  emptyResultError: string;
+}): Promise<GeminiResult<T>> {
   const models = [GEMINI_MODEL, GEMINI_FALLBACK_MODEL];
   let response: Response | undefined;
   for (const [index, model] of models.entries()) {
@@ -52,7 +78,7 @@ async function requestGemini(
             generationConfig: {
               temperature: 0.1,
               responseMimeType: "application/json",
-              responseSchema: GEMINI_RESPONSE_SCHEMA,
+              responseSchema,
             },
           }),
         },
@@ -115,13 +141,9 @@ async function requestGemini(
     };
   }
 
-  const result = parseScanResult(parsed);
+  const result = parse(parsed);
   if (!result) {
-    return {
-      ok: false,
-      error:
-        "Δεν αναγνωρίστηκαν στοιχεία πίνακα. Προσθέστε περισσότερες λεπτομέρειες και δοκιμάστε ξανά.",
-    };
+    return { ok: false, error: emptyResultError };
   }
   return { ok: true, result };
 }
