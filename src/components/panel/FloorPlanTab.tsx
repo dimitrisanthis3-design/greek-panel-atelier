@@ -1,6 +1,8 @@
 import {
   Calculator,
+  Crosshair,
   Download,
+  Eraser,
   ImagePlus,
   LayoutGrid,
   MousePointer2,
@@ -18,6 +20,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,7 +51,7 @@ import {
   stepUndoPlan,
   type PlanHistoryState,
 } from "@/lib/plan-history";
-import type { Room } from "@/lib/yde";
+import { computeCalibratedScale, mapPlanToYdeRooms } from "@/lib/plan-sync";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -568,6 +571,17 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     historyRef.current = next;
     setHistory(next);
   }, []);
+  const [autoSyncYde, setAutoSyncYde] = useState<boolean>(true);
+  const autoSyncYdeRef = useRef(autoSyncYde);
+  autoSyncYdeRef.current = autoSyncYde;
+
+  const applyPlanUpdate = useCallback((nextPlan: PlanData) => {
+    const curr = cfgRef.current;
+    const nextCfg = autoSyncYdeRef.current
+      ? { ...curr, plan: nextPlan, yde: { ...curr.yde, rooms: mapPlanToYdeRooms(nextPlan) } }
+      : { ...curr, plan: nextPlan };
+    onChangeRef.current(nextCfg);
+  }, []);
 
   const commitPlan = useCallback(
     (nextPlan: PlanData, coalesceKey?: string) => {
@@ -581,20 +595,28 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
           coalesceKey ? { coalesceKey } : undefined,
         ),
       );
-      onChangeRef.current({ ...cfgRef.current, plan: nextPlan });
+      applyPlanUpdate(nextPlan);
     },
-    [setHistoryBoth],
+    [applyPlanUpdate, setHistoryBoth],
   );
 
   const previewPlan = useCallback((nextPlan: PlanData) => {
     onChangeRef.current({ ...cfgRef.current, plan: nextPlan });
   }, []);
 
-  const [activeTool, setActiveTool] = useState<PlanSymbolKind | "select" | "measure">("select");
+  const [activeTool, setActiveTool] = useState<PlanSymbolKind | "select" | "measure" | "calibrate">(
+    "select",
+  );
   const [selectedSymbolId, setSelectedSymbolId] = useState<string | null>(null);
   const [selectedCircuitId, setSelectedCircuitId] = useState<string>(cfg.circuits[1]?.id ?? "");
   const [bgImage, setBgImage] = useState<string | null>(null);
   const [bgOpacity, setBgOpacity] = useState<number>(0.45);
+  const [bgScale, setBgScale] = useState<number>(1);
+  const [bgOffsetX, setBgOffsetX] = useState<number>(0);
+  const [bgOffsetY, setBgOffsetY] = useState<number>(0);
+  const [bgRotation, setBgRotation] = useState<number>(0);
+  const [calibStart, setCalibStart] = useState<{ x: number; y: number } | null>(null);
+  const [calibMeters, setCalibMeters] = useState<number>(3);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const suppressNextCanvasClickRef = useRef(false);
@@ -637,21 +659,36 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     const res = stepUndoPlan(historyRef.current, cfgRef.current.plan);
     if (!res) return;
     setHistoryBoth(res.history);
-    onChangeRef.current({ ...cfgRef.current, plan: res.plan });
+    applyPlanUpdate(res.plan);
     setSelectedSymbolId((curr) =>
       curr && res.plan.symbols.some((s) => s.id === curr) ? curr : null,
     );
-  }, [setHistoryBoth]);
+  }, [applyPlanUpdate, setHistoryBoth]);
 
   const handleRedo = useCallback(() => {
     const res = stepRedoPlan(historyRef.current, cfgRef.current.plan);
     if (!res) return;
     setHistoryBoth(res.history);
-    onChangeRef.current({ ...cfgRef.current, plan: res.plan });
+    applyPlanUpdate(res.plan);
     setSelectedSymbolId((curr) =>
       curr && res.plan.symbols.some((s) => s.id === curr) ? curr : null,
     );
-  }, [setHistoryBoth]);
+  }, [applyPlanUpdate, setHistoryBoth]);
+
+  const handleClearPlan = useCallback(() => {
+    if (cfgRef.current.plan.rooms.length === 0 && cfgRef.current.plan.symbols.length === 0) return;
+    setSelectedSymbolId(null);
+    commitPlan({ rooms: [], symbols: [] });
+    toast.success("Η κάτοψη καθαρίστηκε. Πατήστε Ctrl+Z για αναίρεση.");
+  }, [commitPlan]);
+
+  const resetBgTransform = () => {
+    setBgScale(1);
+    setBgOffsetX(0);
+    setBgOffsetY(0);
+    setBgRotation(0);
+    setCalibStart(null);
+  };
 
   const rotateSymbolBy = useCallback(
     (id: string, delta = 45) => {
@@ -917,35 +954,12 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
 
   // Συγχρονισμός καταγραφής στοιχείων στην καρτέλα ΥΔΕ
   const syncRoomsToYde = () => {
-    const mappedRooms: Room[] = rooms.map((rm) => {
-      const wPx = rm.wMeters * PLAN_PX_PER_METER;
-      const hPx = rm.hMeters * PLAN_PX_PER_METER;
-      const inside = symbols.filter(
-        (s) => s.x >= rm.x && s.x <= rm.x + wPx && s.y >= rm.y && s.y <= rm.y + hPx,
-      );
-      const socketCount = inside.reduce((sum, s) => {
-        if (s.kind === "socket_double") return sum + 2;
-        if (s.kind === "socket" || s.kind === "socket_heavy") return sum + 1;
-        return sum;
-      }, 0);
-      return {
-        id: rm.id,
-        name: `${rm.name} (${rm.wMeters}x${rm.hMeters}μ = ${(rm.wMeters * rm.hMeters).toFixed(1)}τ.μ.)`,
-        sockets: socketCount,
-        switches: inside.filter((s) => SWITCH_KINDS.has(s.kind)).length,
-        lights: inside.filter((s) => LIGHT_KINDS.has(s.kind)).length,
-        fixedDesc: inside
-          .filter((s) => ["cooker", "heater", "ac"].includes(s.kind))
-          .map((s) => SYMBOL_LABELS[s.kind])
-          .join(", "),
-        fixedKw: inside.some((s) => s.kind === "cooker") ? 4.5 : 0,
-      };
-    });
+    const mappedRooms = mapPlanToYdeRooms(cfg.plan);
     onChange({
       ...cfg,
       yde: { ...cfg.yde, rooms: mappedRooms },
     });
-    alert("Η Καταγραφή Στοιχείων Εγκατάστασης (ΥΔΕ) ενημερώθηκε αυτόματα από την κάτοψη!");
+    toast.success("Η Καταγραφή Στοιχείων ΕΗΕ (ΥΔΕ) ενημερώθηκε από την κάτοψη.");
   };
 
   // Κλικ πάνω στον καμβά SVG
@@ -970,6 +984,23 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
         setMeasuredMeters(meters);
         setVdLength(meters);
         setMeasureStart(null);
+        setActiveTool("select");
+      }
+      return;
+    }
+
+    if (activeTool === "calibrate") {
+      if (!calibStart) {
+        setCalibStart({ x, y });
+      } else {
+        const nextScale = computeCalibratedScale(bgScale, calibStart, { x, y }, calibMeters);
+        if (nextScale !== null) {
+          setBgScale(nextScale);
+          toast.success(`Το υπόβαθρο βαθμονομήθηκε (${Math.round(nextScale * 100)}%).`);
+        } else {
+          toast.error("Επιλέξτε δύο διακριτά σημεία και έγκυρο μήκος σε μέτρα.");
+        }
+        setCalibStart(null);
         setActiveTool("select");
       }
       return;
@@ -1080,6 +1111,18 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 Ctrl+Y
               </span>
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleClearPlan}
+              disabled={rooms.length === 0 && symbols.length === 0}
+              title="Διαγραφή όλων των δωματίων και συμβόλων με ένα κλικ"
+              className="h-8 gap-1.5 px-2.5 text-xs text-destructive hover:text-destructive"
+            >
+              <Eraser className="h-3.5 w-3.5" />
+              Καθαρισμός Κάτοψης
+            </Button>
           </div>
         )}
       </div>
@@ -1158,7 +1201,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 <input type="file" accept="image/*" onChange={handleBgUpload} className="hidden" />
               </label>
               {bgImage && (
-                <div className="space-y-1">
+                <div className="space-y-2">
                   <Label className="text-[11px] text-muted-foreground">
                     Διαφάνεια: {Math.round(bgOpacity * 100)}%
                     <input
@@ -1171,14 +1214,102 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       className="mt-1 w-full"
                     />
                   </Label>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => setBgImage(null)}
-                  >
-                    Αφαίρεση υποβάθρου
-                  </Button>
+                  <Label className="text-[11px] text-muted-foreground">
+                    Κλίμακα: {Math.round(bgScale * 100)}%
+                    <input
+                      type="range"
+                      min={0.25}
+                      max={2.5}
+                      step={0.05}
+                      value={Math.min(2.5, Math.max(0.25, bgScale))}
+                      onChange={(e) => setBgScale(Number(e.target.value))}
+                      className="mt-1 w-full"
+                    />
+                  </Label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Label className="text-[11px] text-muted-foreground">
+                      Θέση X: {bgOffsetX}
+                      <input
+                        type="range"
+                        min={-300}
+                        max={300}
+                        step={5}
+                        value={bgOffsetX}
+                        onChange={(e) => setBgOffsetX(Number(e.target.value))}
+                        className="mt-1 w-full"
+                      />
+                    </Label>
+                    <Label className="text-[11px] text-muted-foreground">
+                      Θέση Y: {bgOffsetY}
+                      <input
+                        type="range"
+                        min={-300}
+                        max={300}
+                        step={5}
+                        value={bgOffsetY}
+                        onChange={(e) => setBgOffsetY(Number(e.target.value))}
+                        className="mt-1 w-full"
+                      />
+                    </Label>
+                  </div>
+                  <Label className="text-[11px] text-muted-foreground">
+                    Περιστροφή: {bgRotation}°
+                    <input
+                      type="range"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      value={bgRotation}
+                      onChange={(e) => setBgRotation(Number(e.target.value))}
+                      className="mt-1 w-full"
+                    />
+                  </Label>
+                  <div className="space-y-1.5 rounded border border-border/70 bg-muted/40 p-2">
+                    <Label className="text-[11px] text-muted-foreground">
+                      Πραγματικό μήκος αναφοράς (μ)
+                      <Input
+                        type="number"
+                        min={0.5}
+                        step={0.5}
+                        value={calibMeters}
+                        onChange={(e) => setCalibMeters(Math.max(0.5, Number(e.target.value) || 1))}
+                        className="mt-1 h-7 bg-card font-mono text-xs"
+                      />
+                    </Label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={activeTool === "calibrate" ? "default" : "outline"}
+                      className="h-7 w-full gap-1.5 text-[11px]"
+                      onClick={() => {
+                        setCalibStart(null);
+                        setActiveTool((t) => (t === "calibrate" ? "select" : "calibrate"));
+                      }}
+                    >
+                      <Crosshair className="h-3.5 w-3.5" />
+                      {activeTool === "calibrate"
+                        ? calibStart
+                          ? "Κλικ στο 2ο σημείο…"
+                          : "Κλικ στο 1ο σημείο…"
+                        : "Βαθμονόμηση 2 σημείων"}
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={resetBgTransform}>
+                      Επαναφορά
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={() => {
+                        setBgImage(null);
+                        resetBgTransform();
+                      }}
+                    >
+                      Αφαίρεση
+                    </Button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1288,6 +1419,24 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 <RefreshCw className="h-3.5 w-3.5" />
                 Συγχρονισμός με Έντυπα ΥΔΕ
               </Button>
+              <label className="flex cursor-pointer items-center gap-2 px-1 text-xs text-muted-foreground">
+                <input
+                  type="checkbox"
+                  checked={autoSyncYde}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setAutoSyncYde(checked);
+                    if (checked) {
+                      onChange({
+                        ...cfg,
+                        yde: { ...cfg.yde, rooms: mapPlanToYdeRooms(cfg.plan) },
+                      });
+                    }
+                  }}
+                  className="h-3.5 w-3.5 accent-primary"
+                />
+                Αυτόματος συγχρονισμός με ΥΔΕ
+              </label>
               <Button
                 size="sm"
                 variant="outline"
@@ -1435,6 +1584,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                     height="500"
                     opacity={bgOpacity}
                     preserveAspectRatio="xMidYMid meet"
+                    transform={`translate(${bgOffsetX}, ${bgOffsetY}) translate(475, 270) rotate(${bgRotation}) scale(${bgScale}) translate(-475, -270)`}
                   />
                 )}
 
@@ -1561,6 +1711,18 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       cy={measureStart.y}
                       r="5"
                       fill="#2563eb"
+                      stroke="#ffffff"
+                      strokeWidth="1.5"
+                    />
+                  </g>
+                )}
+                {activeTool === "calibrate" && calibStart && (
+                  <g data-ui-only="true">
+                    <circle
+                      cx={calibStart.x}
+                      cy={calibStart.y}
+                      r="6"
+                      fill="#dc2626"
                       stroke="#ffffff"
                       strokeWidth="1.5"
                     />
