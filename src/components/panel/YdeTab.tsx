@@ -45,6 +45,8 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { Diagram } from "@/components/panel/Diagram";
+import { FloorPlanTab } from "@/components/panel/FloorPlanTab";
 import { KatagrafiDocument } from "@/components/yde/KatagrafiDocument";
 import { ProtocolDocument } from "@/components/yde/ProtocolDocument";
 import {
@@ -197,6 +199,7 @@ export function YdeTab({ cfg, onChange }: Props) {
   const [ydeReady, setYdeReady] = useState(false);
   const [ydeSub, setYdeSub] = useState("form");
   const [printBundleMode, setPrintBundleMode] = useState(false);
+  const [includeYdeDeclaration, setIncludeYdeDeclaration] = useState(false);
   const [installationUseOpen, setInstallationUseOpen] = useState(false);
   const [installationUseQuery, setInstallationUseQuery] = useState("");
   const stampFileRef = useRef<HTMLInputElement>(null);
@@ -493,6 +496,15 @@ export function YdeTab({ cfg, onChange }: Props) {
               <Printer className="h-3.5 w-3.5" />
               Εκτύπωση Όλου του Φακέλου ΥΔΕ (PDF)
             </Button>
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none">
+              <input
+                type="checkbox"
+                checked={includeYdeDeclaration}
+                onChange={(e) => setIncludeYdeDeclaration(e.target.checked)}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              <span>Συμπερίληψη Υπεύθυνης Δήλωσης (ΥΔΕ)</span>
+            </label>
           </div>
         </div>
 
@@ -1469,22 +1481,35 @@ export function YdeTab({ cfg, onChange }: Props) {
           </TabsContent>
         </div>
 
-        {/* Ενιαίος φάκελος εκτύπωσης PDF (ΥΔΕ, Έκθεση Παράδοσης, Πρωτόκολλο Ελέγχου, Καταγραφή Στοιχείων ΕΗΕ) */}
+        {/* Ενιαίος φάκελος εκτύπωσης PDF (προαιρετικά ΥΔΕ, Καταγραφή ΕΗΕ, Πρωτόκολλο Ελέγχου, Μονογραμμικό, Κάτοψη 2D) */}
         {printBundleMode && (
           <div className="protocol-bundle hidden print:block print:space-y-0">
-            <YdeDeclarationDocument cfg={cfg} installer={installer} />
-            <DeliveryReportDocument cfg={cfg} installer={installer} />
-            <ProtocolDocument
-              doc={protocolDoc}
-              onOwnerRoleChange={(ownerRole) => setYde({ ownerRole })}
-              onCheckKindChange={(checkKind) => setYde({ checkKind })}
-              onNetworkChange={(network) => setYde({ network })}
-              onCheckChange={updateCheck}
-              onEarthTypeChange={(earthType) => setYde({ earthType })}
-              onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
-              onConclusionChange={(conclusion) => setYde({ conclusion })}
-            />
-            <KatagrafiDocument cfg={cfg} installer={installer} readOnly />
+            {includeYdeDeclaration && (
+              <div style={{ pageBreakAfter: "always", breakAfter: "page" }}>
+                <YdeDeclarationDocument cfg={cfg} installer={installer} />
+              </div>
+            )}
+            <div style={{ pageBreakAfter: "always", breakAfter: "page" }}>
+              <KatagrafiDocument cfg={cfg} installer={installer} readOnly />
+            </div>
+            <div style={{ pageBreakAfter: "always", breakAfter: "page" }}>
+              <ProtocolDocument
+                doc={protocolDoc}
+                onOwnerRoleChange={(ownerRole) => setYde({ ownerRole })}
+                onCheckKindChange={(checkKind) => setYde({ checkKind })}
+                onNetworkChange={(network) => setYde({ network })}
+                onCheckChange={updateCheck}
+                onEarthTypeChange={(earthType) => setYde({ earthType })}
+                onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
+                onConclusionChange={(conclusion) => setYde({ conclusion })}
+              />
+            </div>
+            <div className="diagram-page" style={{ pageBreakAfter: "always", breakAfter: "page" }}>
+              <Diagram cfg={cfg} scale="fit" />
+            </div>
+            <div className="diagram-page">
+              <FloorPlanTab cfg={cfg} onChange={onChange} />
+            </div>
           </div>
         )}
       </Tabs>
