@@ -1,12 +1,19 @@
 import type { Circuit, PanelConfig, Phase } from "./panel";
 
+export type ConductorMaterial = "copper" | "aluminum";
+
 export interface VoltageDropInput {
   supply: "mono" | "tri";
   lengthMeters: number;
   sectionMm2: number;
-  powerKw: number;
+  /** Ισχύς φορτίου σε kW (χρησιμοποιείται όταν δεν δίνεται ρεύμα). */
+  powerKw?: number;
+  /** Ρεύμα φορτίου σε A (υπερισχύει της ισχύος όταν δίνεται). */
+  currentAmps?: number;
   cosPhi: number;
   isLighting: boolean;
+  /** Υλικό αγωγού· προεπιλογή ο χαλκός. */
+  material?: ConductorMaterial;
 }
 
 export interface VoltageDropResult {
@@ -21,20 +28,26 @@ export interface VoltageDropResult {
 const STANDARD_SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50];
 // Ειδική αγωγιμότητα χαλκού στους 70°C (m / Ω·mm²)
 const COPPER_CONDUCTIVITY = 48.5;
+// Ειδική αγωγιμότητα αλουμινίου στους 70°C (m / Ω·mm²)
+const ALUMINUM_CONDUCTIVITY = 28;
 
 export function calculateVoltageDrop(input: VoltageDropInput): VoltageDropResult {
-  const { supply, lengthMeters, sectionMm2, powerKw, cosPhi, isLighting } = input;
+  const { supply, lengthMeters, sectionMm2, cosPhi, isLighting, material } = input;
   const voltage = supply === "mono" ? 230 : 400;
   const factor = supply === "mono" ? 2 : Math.sqrt(3);
   const pf = Math.min(1, Math.max(0.5, cosPhi || 0.9));
+  const conductivity = material === "aluminum" ? ALUMINUM_CONDUCTIVITY : COPPER_CONDUCTIVITY;
 
+  const powerKw = input.powerKw ?? 0;
   const currentAmps =
-    supply === "mono"
-      ? (powerKw * 1000) / (voltage * pf)
-      : (powerKw * 1000) / (Math.sqrt(3) * voltage * pf);
+    input.currentAmps && input.currentAmps > 0
+      ? input.currentAmps
+      : supply === "mono"
+        ? (powerKw * 1000) / (voltage * pf)
+        : (powerKw * 1000) / (Math.sqrt(3) * voltage * pf);
 
   const calcDeltaV = (sec: number) =>
-    (factor * lengthMeters * currentAmps * pf) / (COPPER_CONDUCTIVITY * sec);
+    (factor * lengthMeters * currentAmps * pf) / (conductivity * sec);
 
   const deltaVolts = calcDeltaV(sectionMm2);
   const deltaPercent = (deltaVolts / voltage) * 100;
@@ -87,11 +100,11 @@ export function estimateCircuitPowerKw(c: Circuit): number {
 }
 
 /** Εκτιμά την ισχύ κάθε γραμμής από την ασφάλεια/περιγραφή και προτείνει παροχή ΔΕΔΔΗΕ */
-export function estimatePanelPower(
-  cfg: PanelConfig,
-  diversityFactor = 0.65,
-): DeddieRecommendation {
-  const installedKw = cfg.circuits.reduce((sum, circuit) => sum + estimateCircuitPowerKw(circuit), 0);
+export function estimatePanelPower(cfg: PanelConfig, diversityFactor = 0.65): DeddieRecommendation {
+  const installedKw = cfg.circuits.reduce(
+    (sum, circuit) => sum + estimateCircuitPowerKw(circuit),
+    0,
+  );
 
   const demandKw = Math.max(2, installedKw * diversityFactor);
 

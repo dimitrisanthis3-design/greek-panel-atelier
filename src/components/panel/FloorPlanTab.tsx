@@ -629,20 +629,25 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const [vdLength, setVdLength] = useState<number>(18);
   const [vdSection, setVdSection] = useState<number>(2.5);
   const [vdKw, setVdKw] = useState<number>(3.5);
+  const [vdAmps, setVdAmps] = useState<number>(16);
+  const [vdMode, setVdMode] = useState<"kw" | "a">("kw");
+  const [vdSupply, setVdSupply] = useState<"mono" | "tri">(cfg.supply);
+  const [vdMaterial, setVdMaterial] = useState<"copper" | "aluminum">("copper");
   const [vdCosPhi, setVdCosPhi] = useState<number>(0.92);
   const [vdLighting, setVdLighting] = useState<boolean>(false);
 
   const vdResult = useMemo(
     () =>
       calculateVoltageDrop({
-        supply: cfg.supply,
+        supply: vdSupply,
         lengthMeters: vdLength,
         sectionMm2: vdSection,
-        powerKw: vdKw,
+        ...(vdMode === "kw" ? { powerKw: vdKw } : { currentAmps: vdAmps }),
         cosPhi: vdCosPhi,
         isLighting: vdLighting,
+        material: vdMaterial,
       }),
-    [cfg.supply, vdLength, vdSection, vdKw, vdCosPhi, vdLighting],
+    [vdSupply, vdLength, vdSection, vdKw, vdAmps, vdMode, vdCosPhi, vdLighting, vdMaterial],
   );
 
   const deddieRec = useMemo(() => estimatePanelPower(cfg), [cfg]);
@@ -1295,7 +1300,12 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                     </Button>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
-                    <Button size="sm" variant="outline" className="h-7 text-[11px]" onClick={resetBgTransform}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-[11px]"
+                      onClick={resetBgTransform}
+                    >
                       Επαναφορά
                     </Button>
                     <Button
@@ -1820,7 +1830,69 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 <Scale className="h-4 w-4 text-electric-ink" />
                 Υπολογισμός Πτώσης Τάσης
               </h3>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">Δίκτυο</span>
+                  <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-md border border-input bg-muted p-1">
+                    {(["mono", "tri"] as const).map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => setVdSupply(s)}
+                        className={cn(
+                          "rounded-[5px] px-2 py-1.5 text-[13px] font-medium transition-colors",
+                          vdSupply === s
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:bg-card hover:text-foreground",
+                        )}
+                      >
+                        {s === "mono" ? "Μονοφασικό (1Φ)" : "Τριφασικό (3Φ)"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium text-muted-foreground">Υλικό αγωγού</span>
+                  <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-md border border-input bg-muted p-1">
+                    {(["copper", "aluminum"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setVdMaterial(m)}
+                        className={cn(
+                          "rounded-[5px] px-2 py-1.5 text-[13px] font-medium transition-colors",
+                          vdMaterial === m
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:bg-card hover:text-foreground",
+                        )}
+                      >
+                        {m === "copper" ? "Χαλκός (Cu)" : "Αλουμίνιο (Al)"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <span className="text-xs font-medium text-muted-foreground">
+                    Στοιχείο εισόδου
+                  </span>
+                  <div className="grid auto-cols-fr grid-flow-col gap-1 rounded-md border border-input bg-muted p-1 sm:max-w-md">
+                    {(["kw", "a"] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setVdMode(m)}
+                        className={cn(
+                          "rounded-[5px] px-2 py-1.5 text-[13px] font-medium transition-colors",
+                          vdMode === m
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted-foreground hover:bg-card hover:text-foreground",
+                        )}
+                      >
+                        {m === "kw" ? "Ισχύς (kW)" : "Ρεύμα (A)"}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <Label className="text-xs font-medium text-muted-foreground">
                   Μήκος γραμμής (m)
                   <Input
@@ -1845,36 +1917,52 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                     ))}
                   </select>
                 </Label>
-                <Label className="text-xs font-medium text-muted-foreground">
-                  Ισχύς φορτίου (kW)
-                  <Input
-                    type="number"
-                    min={0}
-                    step={0.1}
-                    value={vdKw}
-                    onChange={(e) => setVdKw(Number(e.target.value) || 0)}
-                    className="mt-1.5 bg-card font-mono text-[13px]"
-                  />
-                </Label>
-                <Label className="text-xs font-medium text-muted-foreground">
-                  Συντελεστής ισχύος (cosφ)
-                  <Input
-                    type="number"
-                    min={0.5}
-                    max={1}
-                    step={0.01}
-                    value={vdCosPhi}
-                    onChange={(e) => setVdCosPhi(Number(e.target.value) || 0.9)}
-                    className="mt-1.5 bg-card font-mono text-[13px]"
-                  />
-                </Label>
+                {vdMode === "kw" ? (
+                  <>
+                    <Label className="text-xs font-medium text-muted-foreground">
+                      Ισχύς φορτίου (kW)
+                      <Input
+                        type="number"
+                        min={0}
+                        step={0.1}
+                        value={vdKw}
+                        onChange={(e) => setVdKw(Number(e.target.value) || 0)}
+                        className="mt-1.5 bg-card font-mono text-[13px]"
+                      />
+                    </Label>
+                    <Label className="text-xs font-medium text-muted-foreground">
+                      Συντελεστής ισχύος (cosφ)
+                      <Input
+                        type="number"
+                        min={0.5}
+                        max={1}
+                        step={0.01}
+                        value={vdCosPhi}
+                        onChange={(e) => setVdCosPhi(Number(e.target.value) || 0.9)}
+                        className="mt-1.5 bg-card font-mono text-[13px]"
+                      />
+                    </Label>
+                  </>
+                ) : (
+                  <Label className="text-xs font-medium text-muted-foreground">
+                    Ρεύμα φορτίου (A)
+                    <Input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={vdAmps}
+                      onChange={(e) => setVdAmps(Number(e.target.value) || 0)}
+                      className="mt-1.5 bg-card font-mono text-[13px]"
+                    />
+                  </Label>
+                )}
                 <Label className="flex items-center gap-2 self-end text-[13px] sm:col-span-2">
                   <input
                     type="checkbox"
                     checked={vdLighting}
                     onChange={(e) => setVdLighting(e.target.checked)}
                   />
-                  Γραμμή φωτισμού (όριο πτώσης τάσης 3%)
+                  Γραμμή φωτισμού (όριο πτώσης τάσης 3% αντί 4% ΕΛΟΤ HD 384)
                 </Label>
               </div>
               <div
@@ -1889,11 +1977,13 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 <strong>
                   {vdResult.deltaVolts} V ({vdResult.deltaPercent}%)
                 </strong>{" "}
-                · Όριο: {vdResult.maxAllowedPercent}%.
-                {!vdResult.ok && (
+                · Όριο ΕΛΟΤ HD 384: {vdResult.maxAllowedPercent}% ·{" "}
+                {vdResult.ok ? (
+                  <strong className="text-electric-ink">Εντός ορίων</strong>
+                ) : (
                   <>
-                    {" "}
-                    Προτεινόμενη διατομή: <strong>{vdResult.recommendedSection} mm²</strong>.
+                    <strong className="text-destructive">Εκτός ορίων</strong> — Προτεινόμενη
+                    διατομή: <strong>{vdResult.recommendedSection} mm²</strong>.
                   </>
                 )}
               </div>

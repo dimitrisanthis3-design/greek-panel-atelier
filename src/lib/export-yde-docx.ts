@@ -25,11 +25,10 @@ import {
   grNum,
   installationUseInfo,
   nextCheckDate,
-  protocolPasses,
   type CheckResult,
   type Installer,
 } from "./yde";
-import { conductLabelSafe, supplyDisplayLabel } from "./yde-helpers";
+import { supplyDisplayLabel } from "./yde-helpers";
 
 const FONT = "Arial";
 const BORDER_COLOR = "000000";
@@ -349,7 +348,7 @@ function buildDeclarationChildren(
                 { size: 17, spaceAfter: 60 },
               ),
               p(
-                "Επισυνάπτονται: Έκθεση Παράδοσης Ηλεκτρικής Εγκατάστασης, Πρωτόκολλο Ελέγχου κατά ΕΛΟΤ HD 384, Καταγραφή Στοιχείων ΕΗΕ, Μονογραμμικό Διάγραμμα Πίνακα & Κάτοψη Εγκατάστασης.",
+                "Επισυνάπτονται: Πρωτόκολλο Ελέγχου κατά ΕΛΟΤ HD 384, Καταγραφή Στοιχείων ΕΗΕ, Μονογραμμικό Διάγραμμα Πίνακα & Κάτοψη Εγκατάστασης.",
                 { size: 16, spaceAfter: 60 },
               ),
               kvParagraph(
@@ -387,213 +386,6 @@ function buildDeclarationChildren(
               }),
               p(y.owner || "…………………………………………", { align: AlignmentType.CENTER, spaceBefore: 80 }),
               p("(Υπογραφή παραλαβής αντιγράφου ΥΔΕ)", {
-                size: 14,
-                align: AlignmentType.CENTER,
-                spaceBefore: 300,
-              }),
-            ],
-            { widthPct: 50 },
-          ),
-        ],
-      }),
-    ]),
-  ];
-}
-
-function buildDeliveryChildren(
-  cfg: PanelConfig,
-  doc: ProtocolDoc,
-  installedKw: number,
-  absorbedKw: number,
-): (Paragraph | Table)[] {
-  const y = cfg.yde;
-  const i = doc.installer;
-  const passes =
-    y.conclusion === "safe"
-      ? true
-      : y.conclusion === "unsafe"
-        ? false
-        : protocolPasses(y, cfg.circuits, cfg.supply, cfg.rcdEnabled ? 30 : null);
-  const nextDate = nextCheckDate(y, cfg.date);
-
-  return [
-    fullTable([
-      new TableRow({
-        children: [
-          cell(
-            [
-              p("ΕΚΘΕΣΗ ΠΑΡΑΔΟΣΗΣ ΗΛΕΚΤΡΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ", {
-                bold: true,
-                size: 22,
-                align: AlignmentType.CENTER,
-                spaceAfter: 20,
-              }),
-              p("(Συνοδευτικό Έντυπο ΥΔΕ κατά ΕΛΟΤ 60364 / ΦΕΚ Β' 4654/2021)", {
-                size: 15,
-                align: AlignmentType.CENTER,
-                spaceAfter: 0,
-              }),
-            ],
-            { colSpan: 3, fill: HEADER_FILL },
-          ),
-        ],
-      }),
-      new TableRow({
-        children: [
-          cell(kvParagraph("Αρ. Πρωτοκόλλου", doc.protocolNo), { widthPct: 45 }),
-          cell(kvParagraph("Ημερομηνία", cfg.date), { widthPct: 25 }),
-          cell(kvParagraph("Αρ. Παροχής", y.supplyNo), { widthPct: 30 }),
-        ],
-      }),
-      new TableRow({
-        children: [cell(kvParagraph("Παραλαμβάνων", y.owner), { colSpan: 3 })],
-      }),
-      new TableRow({
-        children: [
-          cell(
-            kvParagraph(
-              "Διεύθυνση Εγκατάστασης",
-              [y.address, doc.cityLine].filter(Boolean).join(", "),
-            ),
-            {
-              colSpan: 3,
-            },
-          ),
-        ],
-      }),
-      new TableRow({
-        children: [
-          cell(
-            kvParagraph(
-              "Παραδίδων Εγκαταστάτης",
-              `${i.name || "—"} ${i.licenseNo ? `(Αρ. Αδείας: ${i.licenseNo})` : ""}`,
-            ),
-            {
-              colSpan: 3,
-            },
-          ),
-        ],
-      }),
-    ]),
-    p("", { spaceAfter: 60 }),
-    fullTable([
-      new TableRow({
-        children: [
-          cell(p("1. ΤΕΧΝΙΚΑ ΣΤΟΙΧΕΙΑ ΠΙΝΑΚΑ & ΠΑΡΟΧΗΣ", { bold: true, size: 16 }), {
-            colSpan: 2,
-            fill: HEADER_FILL,
-          }),
-        ],
-      }),
-      new TableRow({
-        children: [
-          cell(kvParagraph("Πίνακας / Έργο", cfg.panelName || cfg.project), { widthPct: 50 }),
-          cell(
-            kvParagraph(
-              "Παροχή & Αγωγοί",
-              `${supplyDisplayLabel(cfg.supply)} (${conductLabelSafe(cfg.supply)})`,
-            ),
-            {
-              widthPct: 50,
-            },
-          ),
-        ],
-      }),
-      new TableRow({
-        children: [
-          cell(
-            kvParagraph(
-              "Γενικός Διακόπτης / Ασφάλεια",
-              `${cfg.mainSwitch} A / ${doc.feed.kind} ${cfg.mainFuse} A`,
-            ),
-          ),
-          cell(
-            kvParagraph(
-              "Ρελέ Διαρροής (ΔΔΡ / RCD)",
-              cfg.rcdEnabled ? `${doc.feed.rcd} / ${doc.feed.rcdIdn} mA` : "Χωρίς ΔΔΡ",
-            ),
-          ),
-        ],
-      }),
-      new TableRow({
-        children: [
-          cell(
-            kvParagraph(
-              "Γραμμή Παροχής",
-              `${doc.feed.cableType} ${doc.feed.conductors}×${doc.feed.section} mm²`,
-            ),
-          ),
-          cell(kvParagraph("Πλήθος Κυκλωμάτων", `${cfg.circuits.length} αναχωρήσεις`)),
-        ],
-      }),
-      new TableRow({
-        children: [
-          cell(kvParagraph("Εγκατεστημένη Ισχύς", `${grNum(installedKw)} kW`)),
-          cell(kvParagraph("Απορροφώμενη Ισχύς", `${grNum(absorbedKw)} kW`)),
-        ],
-      }),
-    ]),
-    p("", { spaceAfter: 60 }),
-    fullTable([
-      new TableRow({
-        children: [
-          cell(
-            [
-              p("2. ΠΑΡΑΔΟΘΕΝΤΑ ΣΤΟΙΧΕΙΑ & ΟΔΗΓΙΕΣ ΑΣΦΑΛΟΥΣ ΧΡΗΣΗΣ", {
-                bold: true,
-                size: 17,
-                spaceAfter: 60,
-              }),
-              p(
-                `Η ηλεκτρική εγκατάσταση παραδίδεται σε πλήρη λειτουργική ετοιμότητα (Συμπέρασμα ελέγχου: ${passes ? "ΑΣΦΑΛΗΣ" : "ΜΗ ΑΣΦΑΛΗΣ"}). Παραδόθηκαν: ΥΔΕ, Πρωτόκολλο Ελέγχου ΕΛΟΤ HD 384, Καταγραφή Στοιχείων ΕΗΕ, Μονογραμμικό Διάγραμμα & Κάτοψη.`,
-                { size: 17, spaceAfter: 60 },
-              ),
-              p("• Έλεγχος λειτουργίας του ΔΔΡ (RCD) μέσω του πλήκτρου TEST ανά 6 μήνες.", {
-                size: 16,
-              }),
-              p("• Απαγορεύεται κάθε επέμβαση στον πίνακα από μη αδειούχο ηλεκτρολόγο.", {
-                size: 16,
-              }),
-              kvParagraph("Επόμενος τακτικός επανέλεγχος", nextDate || "—"),
-              ...(y.remarks || y.recommendations
-                ? [
-                    kvParagraph(
-                      "Παρατηρήσεις / Συστάσεις",
-                      [y.remarks, y.recommendations].filter(Boolean).join(" — "),
-                    ),
-                  ]
-                : []),
-            ],
-            { colSpan: 2 },
-          ),
-        ],
-      }),
-      new TableRow({
-        children: [
-          cell(
-            [
-              p("Ο Παραδίδων Ηλεκτρολόγος Εγκαταστάτης", {
-                bold: true,
-                size: 16,
-                align: AlignmentType.CENTER,
-              }),
-              ...buildStampParagraphs(
-                i,
-                doc.stampLines,
-                `Τόπος: ${y.city || "—"}  |  Ημ/νία: ${cfg.date || "—"}`,
-              ),
-            ],
-            { widthPct: 50 },
-          ),
-          cell(
-            [
-              p("Ο Παραλαμβάνων Ιδιοκτήτης / Καταναλωτής", {
-                bold: true,
-                size: 16,
-                align: AlignmentType.CENTER,
-              }),
-              p(y.owner || "…………………………………………", { align: AlignmentType.CENTER, spaceBefore: 80 }),
-              p(`Τόπος: ${y.city || "—"}  |  Ημ/νία: ${cfg.date || "—"}`, {
                 size: 14,
                 align: AlignmentType.CENTER,
                 spaceBefore: 300,
@@ -1007,7 +799,7 @@ function buildKatagrafiChildren(cfg: PanelConfig, doc: ProtocolDoc): (Paragraph 
   ];
 }
 
-/** Build an editable Word (.docx) Document containing all 4 official YDE forms prefilled from project data. */
+/** Build an editable Word (.docx) Document containing all 3 official YDE forms prefilled from project data. */
 export function buildYdeDocx(cfg: PanelConfig, installer: Installer): Document {
   const doc = buildProtocolDoc(cfg, installer);
   const katSummary = summarizeKatagrafi(resolveKatagrafiData(cfg));
@@ -1019,10 +811,6 @@ export function buildYdeDocx(cfg: PanelConfig, installer: Installer): Document {
       {
         properties: PAGE_PROPERTIES,
         children: buildDeclarationChildren(cfg, doc, katSummary.installedKw, katSummary.absorbedKw),
-      },
-      {
-        properties: PAGE_PROPERTIES,
-        children: buildDeliveryChildren(cfg, doc, katSummary.installedKw, katSummary.absorbedKw),
       },
       {
         properties: PAGE_PROPERTIES,

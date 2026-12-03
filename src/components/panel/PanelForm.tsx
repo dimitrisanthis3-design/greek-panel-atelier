@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Copy, Mic, MicOff, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CopyPlus, Mic, MicOff, Plus, Printer, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -36,16 +36,13 @@ import {
   type RcdType,
   type Supply,
 } from "@/lib/panel";
-import {
-  useVoiceInput,
-  parseVoiceCircuit,
-  parseVoiceProject,
-} from "@/hooks/use-voice-input";
+import { useVoiceInput, parseVoiceCircuit, parseVoiceProject } from "@/hooks/use-voice-input";
 
 interface Props {
   cfg: PanelConfig;
   onChange: (next: PanelConfig) => void;
   newId: () => string;
+  onPrintList: () => void;
 }
 
 function Section({ n, title, children }: { n: string; title: string; children: ReactNode }) {
@@ -205,7 +202,7 @@ function VoiceButton({
   );
 }
 
-export function PanelForm({ cfg, onChange, newId }: Props) {
+export function PanelForm({ cfg, onChange, newId, onPrintList }: Props) {
   const set = (patch: Partial<PanelConfig>) => onChange({ ...cfg, ...patch });
   const tri = cfg.supply === "tri";
 
@@ -236,9 +233,7 @@ export function PanelForm({ cfg, onChange, newId }: Props) {
         amps: parsed.amps ?? 16,
         curve: (parsed.curve as Circuit["curve"]) ?? "C",
         description: parsed.description ?? "",
-        cable: parsed.cable
-          ? `${parsed.poles === "3P" ? "5" : "3"}x${parsed.cable}`
-          : "3x2.5",
+        cable: parsed.cable ? `${parsed.poles === "3P" ? "5" : "3"}x${parsed.cable}` : "3x2.5",
         phase: parsed.poles === "3P" ? "L123" : tri ? "L1" : "L",
       };
       const circuit = withPoles(base, base.poles, cfg.supply, cfg.circuits.length);
@@ -273,6 +268,15 @@ export function PanelForm({ cfg, onChange, newId }: Props) {
       phase: "L",
     };
     set({ circuits: [...cfg.circuits, withPoles(base, "1P", cfg.supply, cfg.circuits.length)] });
+  };
+
+  // Διπλασιασμός: αντιγράφει τη γραμμή ακριβώς από κάτω της με νέο id.
+  const duplicateCircuit = (index: number) => {
+    const source = cfg.circuits[index];
+    if (!source) return;
+    const next = [...cfg.circuits];
+    next.splice(index + 1, 0, { ...source, id: newId() });
+    set({ circuits: next });
   };
 
   return (
@@ -470,16 +474,14 @@ export function PanelForm({ cfg, onChange, newId }: Props) {
                   <Button
                     type="button"
                     variant="ghost"
-                    size="icon"
-                    className="h-8 w-7"
-                    aria-label="Αντιγραφή γραμμής"
-                    onClick={() => {
-                      const next = [...cfg.circuits];
-                      next.splice(i + 1, 0, { ...c, id: newId() });
-                      set({ circuits: next });
-                    }}
+                    size="sm"
+                    className="h-8 gap-1 px-2 text-xs"
+                    aria-label="Διπλασιασμός γραμμής"
+                    title="Διπλασιασμός (αντιγραφή ακριβώς από κάτω)"
+                    onClick={() => duplicateCircuit(i)}
                   >
-                    <Copy className="h-3.5 w-3.5" />
+                    <CopyPlus className="h-3.5 w-3.5" />
+                    <span className="hidden xl:inline">Διπλασιασμός</span>
                   </Button>
                   <Button
                     type="button"
@@ -546,12 +548,12 @@ export function PanelForm({ cfg, onChange, newId }: Props) {
             </li>
           ))}
         </ol>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             onClick={addCircuit}
             variant="outline"
-            className="flex-1 border-dashed border-electric bg-electric-soft font-semibold text-foreground hover:bg-electric/30"
+            className="min-w-[12rem] flex-1 border-dashed border-electric bg-electric-soft font-semibold text-foreground hover:bg-electric/30"
           >
             <Plus className="h-4 w-4" />
             Προσθήκη Γραμμής
@@ -562,6 +564,15 @@ export function PanelForm({ cfg, onChange, newId }: Props) {
             onClick={circuitVoice.listening ? circuitVoice.stop : circuitVoice.start}
             label="Φωνητική προσθήκη γραμμής"
           />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={onPrintList}
+            title="Εκτύπωση καθαρής λίστας πίνακα σε Α4 (για την πόρτα του πίνακα)"
+          >
+            <Printer className="h-4 w-4" />
+            Εκτύπωση Λίστας Πίνακα (για πόρτα)
+          </Button>
         </div>
         {circuitVoice.listening && (
           <p className="text-center text-xs text-destructive animate-pulse">
