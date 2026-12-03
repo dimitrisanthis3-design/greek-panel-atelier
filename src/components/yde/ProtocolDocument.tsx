@@ -5,9 +5,6 @@ import type { DocCheck, ProtocolDoc, ProtocolRow } from "@/lib/protocol";
 import { loadInstaller } from "@/lib/storage";
 import {
   CHECK_RESULT_LABELS,
-  INSTALLATION_USE_CATEGORIES,
-  RECHECK_YEARS,
-  installationUseInfo,
   type CheckKind,
   type CheckResult,
   type EarthType,
@@ -20,9 +17,27 @@ import {
 export const BOX_ON = "☑";
 export const BOX_OFF = "☐";
 
-const OFFICIAL_TOTAL_CIRCUIT_ROWS = 43;
+const OFFICIAL_TOTAL_CIRCUIT_ROWS = 51;
 const CELL_CLS = "border border-[#000] px-[4px] py-[2px] align-top text-[#000]";
 const TABLE_CLS = "protocol-table w-full border-collapse border border-[#000] text-[#000]";
+
+/** Τοποθεσία έδρας ηλεκτρολόγου: τελευταίο τμήμα της διεύθυνσης μετά το κόμμα. */
+function installerSeat(address: string): string {
+  const parts = address
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const last = parts[parts.length - 1];
+  return last ?? "";
+}
+
+/** Τυπική τιμή Zs (Ω) ανά μέγεθος ασφάλειας: ≤10 A → 0,55, ≥16 A → 0,35. */
+function typicalZs(amps: number, existing: string): string {
+  if (existing.trim()) return existing;
+  if (amps > 0 && amps <= 10) return "0,55";
+  if (amps >= 16) return "0,35";
+  return existing;
+}
 
 export interface ProtocolDocumentHandlers {
   onOwnerRoleChange: (role: OwnerRole) => void;
@@ -94,7 +109,7 @@ function CheckChoices({
           <button
             key={opt.key}
             type="button"
-            className={`protocol-mark inline-flex cursor-pointer items-center gap-[1px] border-0 bg-transparent p-0 leading-none text-[#000] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#000] ${
+            className={`protocol-choice protocol-mark inline-flex cursor-pointer items-center gap-[1px] border-0 bg-transparent p-0 leading-none text-[#000] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#000] ${
               active ? "font-bold" : "font-normal"
             }`}
             aria-label={`${check.id} ${opt.shortLabel} (${CHECK_RESULT_LABELS[opt.key]})`}
@@ -484,7 +499,7 @@ function InstallerSignatureBlock({
 }) {
   const i = doc.installer;
   const fullName = i.name.trim();
-  const place = doc.place.trim();
+  const place = installerSeat(i.address);
   const date = doc.date.trim();
 
   return (
@@ -528,9 +543,6 @@ export function ProtocolDocument({
     }));
   };
 
-  const useInfo = installationUseInfo(doc.installCategory);
-  const recheckCategory = useInfo?.category ?? "A";
-  const recheckInterval = useInfo?.years ?? RECHECK_YEARS;
   const passes =
     doc.conclusion === "safe"
       ? true
@@ -577,7 +589,7 @@ export function ProtocolDocument({
             onChange={(v) => writeEditable(`${row.id}:riso`, row.riso, v)}
           />
         </Td>
-        <Td className="py-0 align-middle">{row.kind}</Td>
+        <Td className="whitespace-nowrap py-0 align-middle text-[6.5pt]">{row.kind}</Td>
         <Td className="py-0 align-middle">{ampsStr}</Td>
         <Td className="p-0 align-middle">
           <EditableCellInput
@@ -610,8 +622,8 @@ export function ProtocolDocument({
         <Td className="p-0 align-middle">
           <EditableCellInput
             ariaLabel={`Zs Ω ή Ik A γραμμή ${row.no}`}
-            value={readEditable(`${row.id}:zs`, row.zs)}
-            onChange={(v) => writeEditable(`${row.id}:zs`, row.zs, v)}
+            value={readEditable(`${row.id}:zs`, typicalZs(row.amps, row.zs))}
+            onChange={(v) => writeEditable(`${row.id}:zs`, typicalZs(row.amps, row.zs), v)}
           />
         </Td>
       </tr>
@@ -650,6 +662,10 @@ export function ProtocolDocument({
             outline: none !important;
             color: #000 !important;
           }
+          /* Στην εκτύπωση τυπώνεται μόνο η επιλεγμένη επιλογή (ΝΑΙ / ΟΧΙ / Δ.Α.). */
+          .protokollo-sheet .protocol-choice[aria-pressed="false"] {
+            display: none !important;
+          }
         }
       `}</style>
 
@@ -660,7 +676,7 @@ export function ProtocolDocument({
           <tbody>
             <tr>
               <Td className="w-[33%] bg-[#f2f2f2] print:bg-[#f2f2f2]">
-                <div className="text-[9.5pt] font-bold">
+                <div className="whitespace-nowrap text-[9.5pt] font-bold">
                   Πρωτόκολλο ελέγχου Nο {doc.protocolNo.trim()}
                 </div>
                 <div className="text-[7.5pt] italic">με βάση την κείμενη νομοθεσία</div>
@@ -973,9 +989,6 @@ export function ProtocolDocument({
                 <div className="text-[8pt] font-bold">
                   Διενέργεια επόμενου τακτικού επανελέγχου έως:
                 </div>
-                <div className="mt-[2px] text-[6.5pt]">
-                  {INSTALLATION_USE_CATEGORIES[recheckCategory].label} — κάθε {recheckInterval} έτη
-                </div>
                 <div className="mx-auto mt-1 min-h-[5.5mm] w-4/5 border border-[#000] bg-white px-1 py-[1px] text-[8pt] font-bold">
                   {doc.nextCheck.trim()}
                 </div>
@@ -989,8 +1002,8 @@ export function ProtocolDocument({
           <tbody>
             <tr>
               <Td colSpan={2} className="border-t-0 py-[3px] font-bold">
-                Από τον διενεργηθέντα έλεγχο προκύπτει ότι το πρωτόκολλο της περιγραφόμενης ΕΗΕ,
-                κατά τον χρόνο ελέγχου, {conclusionText} στις απαιτήσεις της κείμενης νομοθεσίας
+                Από τον διενεργηθέντα έλεγχο προκύπτει ότι η περιγραφόμενη ΕΗΕ, κατά τον χρόνο
+                ελέγχου, {conclusionText} στις απαιτήσεις της κείμενης νομοθεσίας
                 {" — "}
                 ΑΣΦΑΛΗΣ{" "}
                 {box(safeChecked, "Συμπέρασμα: Ασφαλής", () =>
@@ -1016,8 +1029,8 @@ export function ProtocolDocument({
                   </div>
                   <div className="text-[6pt]">( Όνομα, Επώνυμο Υπογραφή )</div>
                   <div className="mt-[2px] flex items-baseline justify-between gap-2 text-left text-[7.5pt]">
-                    <span>Τόπος:</span>
-                    <span className="pr-10">Ημερ/νία:</span>
+                    <span>Τόπος: {doc.place.trim()}</span>
+                    <span className="pr-10">Ημερ/νία: {doc.date.trim()}</span>
                   </div>
                 </div>
               </Td>
@@ -1087,8 +1100,8 @@ export function ProtocolDocument({
               <Td className="p-0 align-middle">
                 <EditableCellInput
                   ariaLabel="Βρόχος σφάλματος ΠΙΝΑΚΑΣ Zs ή Ik"
-                  value={readEditable("feed:zs", "")}
-                  onChange={(v) => writeEditable("feed:zs", "", v)}
+                  value={readEditable("feed:zs", typicalZs(doc.feed.amps, ""))}
+                  onChange={(v) => writeEditable("feed:zs", typicalZs(doc.feed.amps, ""), v)}
                 />
               </Td>
             </tr>
@@ -1217,8 +1230,8 @@ export function ProtocolDocument({
                   </div>
                   <div className="text-[6pt]">( Όνομα, Επώνυμο Υπογραφή )</div>
                   <div className="mt-[2px] flex items-baseline justify-between gap-2 text-left text-[7.5pt]">
-                    <span>Τόπος:</span>
-                    <span className="pr-10">Ημερ/νία:</span>
+                    <span>Τόπος: {doc.place.trim()}</span>
+                    <span className="pr-10">Ημερ/νία: {doc.date.trim()}</span>
                   </div>
                 </div>
               </Td>
