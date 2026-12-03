@@ -63,14 +63,14 @@ const ZY = {
   row3: 482,        // ── Zone 3: Amps / Curve / Poles ─── height 26
   row4: 508,        // ── Zone 4: Cable / section ────────  height 26
   row5: 534,        // ── Zone 5: Conductor ticks out ─────  height 20
-  row6: 554,        // ── Zone 6: Arrow + Load label ──────  height 70
-  row7: 624,        // ── Zone 7: kW row ──────────────────  height 26
-  frameBottom: 650, // bottom of departure frame
+  row6: 554,        // ── Zone 6: Arrow + Load label ──────  height 92
+  row7: 646,        // ── Zone 7: kW row ──────────────────  height 26
+  frameBottom: 672, // bottom of departure frame
   // ── Table + title area ──────────────────────────────────────────────────
-  tableTop: 660,
+  tableTop: 682,
   tableRow: 24,
-  title: 696,
-  height: 804,
+  title: 718,
+  height: 826,
 };
 
 function clip(s: string, n: number): string {
@@ -487,8 +487,8 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
           stroke={INK} strokeWidth={3}
         />
         <Earth x={TABLE_LEFT + 32} y={ZY.row5} />
-        <Txt x={TABLE_LEFT + 52} y={ZY.row2 + 15} size={8.5} weight="bold">PE</Txt>
-        <Txt x={TABLE_LEFT + 52} y={ZY.row2 + 27} size={7.5} fill={GREY}>Ζυγός γείωσης</Txt>
+        <Txt x={TABLE_LEFT + 52} y={ZY.row2 + 1} size={8.5} weight="bold">PE</Txt>
+        <Txt x={TABLE_LEFT + 52} y={ZY.row2 + 13} size={7.5} fill={GREY}>Ζυγός γείωσης</Txt>
 
         {/* ── Horizontal zone separators ─────────────────────────────── */}
         {[ZY.row1, ZY.row2, ZY.row3, ZY.row4, ZY.row5, ZY.row6, ZY.row7, ZY.frameBottom].map((y, idx) => (
@@ -548,11 +548,11 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
               <Dot x={x} y={ZY.bus} />
               <line x1={x} y1={ZY.bus} x2={x} y2={ZY.row2} stroke={INK} strokeWidth={1.4} />
 
-              {/* Zone 1: Circuit code / phase */}
-              <Txt x={x} y={ZY.row1 + 10} anchor="middle" weight="bold" size={12}>
+              {/* Zone 1: Circuit code / phase (shifted left of the drop line) */}
+              <Txt x={x - 12} y={ZY.row1 + 10} anchor="middle" weight="bold" size={12}>
                 {circuitCode(circuitOffset + i)}
               </Txt>
-              <Txt x={x} y={ZY.row1 + 22} anchor="middle" size={8.5} fill={GREY}>
+              <Txt x={x - 12} y={ZY.row1 + 22} anchor="middle" size={8.5} fill={GREY}>
                 {phaseLabel(c)}
               </Txt>
 
@@ -567,18 +567,29 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
                 {c.poles}
               </Txt>
 
-              {/* Zone 4: Cable */}
-              <Txt x={x} y={ZY.row4 + 16} anchor="middle" size={9.5}>
+              {/* Zone 4: Cable — white halo so the vertical rule stays clear of the text */}
+              <text
+                x={x}
+                y={ZY.row4 + 16}
+                textAnchor="middle"
+                fontFamily={FONT}
+                fontSize={9.5}
+                fill={INK}
+                stroke="#ffffff"
+                strokeWidth={4}
+                strokeLinejoin="round"
+                paintOrder="stroke"
+              >
                 NYM {c.cable} mm²
-              </Txt>
+              </text>
 
               {/* Zone 5: Ticks out */}
               <Ticks x={x} y={ZY.row5 + 10} count={cableCores(c.cable)} />
-              <line x1={x} y1={ZY.row5 + 18} x2={x} y2={ZY.row6 + 10} stroke={INK} strokeWidth={1.4} />
+              <line x1={x} y1={ZY.row5 + 18} x2={x} y2={ZY.row7 - 16} stroke={INK} strokeWidth={1.4} />
 
-              {/* Zone 6: Load label (rotated) */}
-              <ArrowDown x={x} y={ZY.row6 + 48} />
-              <Txt x={x - 14} y={ZY.row6 + 46} rotate={-90} size={10}>
+              {/* Zone 6: Load label (rotated, bottom/centre-aligned in taller cell) */}
+              <ArrowDown x={x} y={ZY.row7 - 8} />
+              <Txt x={x - 14} y={ZY.row7 - 12} rotate={-90} size={10}>
                 {clip(c.description || "—", 20)}
               </Txt>
 

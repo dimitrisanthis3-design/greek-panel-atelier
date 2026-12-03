@@ -1,6 +1,6 @@
 // Επίσημο Πρωτόκολλο Ελέγχου Εσωτερικής Ηλεκτρικής Εγκατάστασης κατά ΕΛΟΤ HD 384 / 60364,
 // σχεδιασμένο 1:1 σύμφωνα με το templates/protokollo.htm σε καθαρές σελίδες Α4 (@media print).
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { DocCheck, ProtocolDoc, ProtocolRow } from "@/lib/protocol";
 import { loadInstaller } from "@/lib/storage";
 import {
@@ -156,9 +156,47 @@ function EditableCellInput({
   );
 }
 
+/** Πολυγραμμικό επεξεργάσιμο πεδίο που μεγαλώνει αυτόματα με το κείμενο (παρατηρήσεις). */
+function EditableCellTextarea({
+  value,
+  onChange,
+  ariaLabel,
+  className = "",
+}: {
+  value: string;
+  onChange: (next: string) => void;
+  ariaLabel: string;
+  className?: string;
+}) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  const resize = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
+  useEffect(() => {
+    resize();
+  }, [value]);
+
+  return (
+    <textarea
+      ref={ref}
+      aria-label={ariaLabel}
+      rows={1}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onInput={resize}
+      className={`block resize-none overflow-hidden border-0 bg-transparent p-0 font-[Arial,Helvetica,sans-serif] text-[8pt] leading-tight text-[#000] outline-none focus:bg-[#f2f2f2] print:bg-transparent ${className}`}
+    />
+  );
+}
+
 function Page({ children, page }: { children: ReactNode; page: number }) {
   return (
-    <section className="protocol-page protokollo-sheet mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white px-[9mm] py-[7mm] font-[Arial,Helvetica,sans-serif] text-[8pt] leading-tight text-[#000] shadow-sheet print:min-h-0 print:w-auto print:px-0 print:py-0 print:shadow-none">
+    <section className="protocol-page protokollo-sheet mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white p-[6mm] font-[Arial,Helvetica,sans-serif] text-[8pt] leading-tight text-[#000] shadow-sheet print:min-h-0 print:w-auto print:p-0 print:shadow-none">
       {page === 1 ? (
         <div className="mb-[2px] flex items-baseline justify-between gap-2 text-[#000]">
           <span className="flex-1 text-center text-[9.5pt] font-bold">
@@ -196,10 +234,12 @@ function CheckPairCells({
 function VisualChecksTable({
   checks,
   remarks,
+  onRemarksChange,
   onCheckChange,
 }: {
   checks: DocCheck[];
   remarks: string;
+  onRemarksChange: (next: string) => void;
   onCheckChange: ProtocolDocumentHandlers["onCheckChange"];
 }) {
   const columns = [checks.slice(0, 4), checks.slice(4, 8), checks.slice(8, 12)];
@@ -233,8 +273,15 @@ function VisualChecksTable({
         ))}
         <tr>
           <Td colSpan={6} className="min-h-[7.5mm] py-[2px] text-[8pt]">
-            <span>Παρατηρήσεις:</span>
-            {remarks.trim() ? <span className="ml-1">{remarks}</span> : null}
+            <div className="flex items-start gap-1">
+              <span className="whitespace-nowrap">Παρατηρήσεις:</span>
+              <EditableCellTextarea
+                ariaLabel="Παρατηρήσεις οπτικού ελέγχου"
+                value={remarks}
+                onChange={onRemarksChange}
+                className="flex-1"
+              />
+            </div>
           </Td>
         </tr>
       </tbody>
@@ -574,6 +621,11 @@ export function ProtocolDocument({
   return (
     <div className="space-y-6 print:space-y-0">
       <style>{`
+        .protokollo-sheet,
+        .protokollo-sheet * {
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
         .protokollo-sheet table,
         .protokollo-sheet td,
         .protokollo-sheet th {
@@ -581,10 +633,22 @@ export function ProtocolDocument({
           border-collapse: collapse;
         }
         @media print {
-          .protokollo-sheet input {
+          @page {
+            size: A4 portrait;
+            margin: 6mm;
+          }
+          /* Τα επεξεργάσιμα κελιά τυπώνονται σαν καθαρό χαρτί: χωρίς περίγραμμα ή φόντο. */
+          .protokollo-sheet input,
+          .protokollo-sheet textarea,
+          .protokollo-sheet select,
+          .protokollo-sheet .protocol-mark {
+            -webkit-appearance: none !important;
+            appearance: none !important;
             border: 0 !important;
             background: transparent !important;
             box-shadow: none !important;
+            outline: none !important;
+            color: #000 !important;
           }
         }
       `}</style>
@@ -721,7 +785,8 @@ export function ProtocolDocument({
         {/* Πλαίσιο 2: 1. Οπτικός έλεγχος & 2. Δοκιμές */}
         <VisualChecksTable
           checks={doc.visualChecks}
-          remarks={doc.remarksVisual}
+          remarks={readEditable("remarksVisual", doc.remarksVisual)}
+          onRemarksChange={(v) => writeEditable("remarksVisual", doc.remarksVisual, v)}
           onCheckChange={onCheckChange}
         />
         <TestChecksTable checks={doc.testChecks} onCheckChange={onCheckChange} />
@@ -735,8 +800,15 @@ export function ProtocolDocument({
                 Συμμόρφωση
               </Td>
               <Td rowSpan={2} className="w-[66.67%] border-t-0 text-[7.5pt]">
-                <b>Παρατηρήσεις:</b>{" "}
-                {doc.remarksMeasure.trim() ? <span>{doc.remarksMeasure}</span> : null}
+                <div className="flex items-start gap-1">
+                  <b className="whitespace-nowrap">Παρατηρήσεις:</b>
+                  <EditableCellTextarea
+                    ariaLabel="Παρατηρήσεις μετρήσεων"
+                    value={readEditable("remarksMeasure", doc.remarksMeasure)}
+                    onChange={(v) => writeEditable("remarksMeasure", doc.remarksMeasure, v)}
+                    className="flex-1"
+                  />
+                </div>
               </Td>
             </tr>
             <tr>
@@ -792,8 +864,15 @@ export function ProtocolDocument({
             </tr>
             <tr>
               <Td colSpan={14} className="min-h-[9mm] py-[2px] text-[8pt]">
-                <span>Παρατηρήσεις :</span>
-                {doc.remarks.trim() ? <span className="ml-1">{doc.remarks}</span> : null}
+                <div className="flex items-start gap-1">
+                  <span className="whitespace-nowrap">Παρατηρήσεις :</span>
+                  <EditableCellTextarea
+                    ariaLabel="Παρατηρήσεις ελέγχου"
+                    value={readEditable("remarks", doc.remarks)}
+                    onChange={(v) => writeEditable("remarks", doc.remarks, v)}
+                    className="flex-1"
+                  />
+                </div>
               </Td>
             </tr>
           </tbody>
@@ -813,12 +892,48 @@ export function ProtocolDocument({
               <Td className="w-[17%] border-t-0">Σειριακός αριθμός</Td>
             </tr>
             <tr className="h-[4.8mm]">
-              <Td className="align-middle">{i.instrumentName.trim()}</Td>
-              <Td className="align-middle">{i.instrumentType.trim()}</Td>
-              <Td className="align-middle">{i.instrumentSerial.trim()}</Td>
-              <Td className="align-middle" />
-              <Td className="align-middle" />
-              <Td className="align-middle" />
+              <Td className="p-0 align-middle">
+                <EditableCellInput
+                  ariaLabel="Όργανο 1 ονομασία"
+                  value={readEditable("inst1:name", i.instrumentName.trim())}
+                  onChange={(v) => writeEditable("inst1:name", i.instrumentName.trim(), v)}
+                />
+              </Td>
+              <Td className="p-0 align-middle">
+                <EditableCellInput
+                  ariaLabel="Όργανο 1 τύπος"
+                  value={readEditable("inst1:type", i.instrumentType.trim())}
+                  onChange={(v) => writeEditable("inst1:type", i.instrumentType.trim(), v)}
+                />
+              </Td>
+              <Td className="p-0 align-middle">
+                <EditableCellInput
+                  ariaLabel="Όργανο 1 σειριακός αριθμός"
+                  value={readEditable("inst1:serial", i.instrumentSerial.trim())}
+                  onChange={(v) => writeEditable("inst1:serial", i.instrumentSerial.trim(), v)}
+                />
+              </Td>
+              <Td className="p-0 align-middle">
+                <EditableCellInput
+                  ariaLabel="Όργανο 2 ονομασία"
+                  value={readEditable("inst2:name", "")}
+                  onChange={(v) => writeEditable("inst2:name", "", v)}
+                />
+              </Td>
+              <Td className="p-0 align-middle">
+                <EditableCellInput
+                  ariaLabel="Όργανο 2 τύπος"
+                  value={readEditable("inst2:type", "")}
+                  onChange={(v) => writeEditable("inst2:type", "", v)}
+                />
+              </Td>
+              <Td className="p-0 align-middle">
+                <EditableCellInput
+                  ariaLabel="Όργανο 2 σειριακός αριθμός"
+                  value={readEditable("inst2:serial", "")}
+                  onChange={(v) => writeEditable("inst2:serial", "", v)}
+                />
+              </Td>
             </tr>
           </tbody>
         </table>
