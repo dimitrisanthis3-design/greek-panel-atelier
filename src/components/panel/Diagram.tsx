@@ -785,7 +785,7 @@ function LoadTableSheetSvg({
                     y={y + 16}
                     anchor={col.anchor}
                     size={9}
-                    weight={ci === 0 ? "bold" : undefined}
+                    weight={ci === 0 ? "bold" : "normal"}
                   >
                     {values[ci] ?? "—"}
                   </Txt>
