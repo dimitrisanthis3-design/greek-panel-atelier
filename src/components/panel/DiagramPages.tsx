@@ -592,16 +592,31 @@ function LegendSheet({
         <Txt x={645} y={418 + loads.length * 34} size={9} weight="bold">
           ΨΗΦΙΑΚΗ ΣΦΡΑΓΙΔΑ / ΥΠΟΓΡΑΦΗ ΕΓΚΑΤΑΣΤΑΤΗ
         </Txt>
-        {installer.stampImage ? (
-          <image
-            href={installer.stampImage}
-            x={650}
-            y={430 + loads.length * 34}
-            width={250}
-            height={100}
-            preserveAspectRatio="xMidYMid meet"
-            style={{ mixBlendMode: "multiply" }}
-          />
+        {installer.stampImage || installer.signatureImage ? (
+          <>
+            {installer.stampImage && (
+              <image
+                href={installer.stampImage}
+                x={650}
+                y={430 + loads.length * 34}
+                width={installer.signatureImage ? 120 : 250}
+                height={100}
+                preserveAspectRatio="xMidYMid meet"
+                style={{ mixBlendMode: "multiply" }}
+              />
+            )}
+            {installer.signatureImage && (
+              <image
+                href={installer.signatureImage}
+                x={installer.stampImage ? 780 : 650}
+                y={430 + loads.length * 34}
+                width={installer.stampImage ? 120 : 250}
+                height={100}
+                preserveAspectRatio="xMidYMid meet"
+                style={{ mixBlendMode: "multiply" }}
+              />
+            )}
+          </>
         ) : (
           <Txt x={650} y={463 + loads.length * 34} size={8} fill={GREY}>
             Δεν έχει καταχωρηθεί σφραγίδα στα στοιχεία εγκαταστάτη.

@@ -69,12 +69,9 @@ const ZY = {
   // ── Table + title area ──────────────────────────────────────────────────
   tableTop: 660,
   tableRow: 24,
-  title: 836,
-  height: 940,
+  title: 696,
+  height: 804,
 };
-
-// Number of table rows in BOM-style table at bottom
-const TABLE_ROWS = ["Κύκλωμα", "Αμπέρ / Καμπύλη", "Πόλοι", "Καλώδιο (mm²)", "Φάση", "Φορτίο (kW)", "Περιγραφή"];
 
 function clip(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
@@ -109,7 +106,9 @@ function TitleBlock({
   const tbX = width - 26 - tbW;
   const tbY = ZY.title;
   const tbH = ZY.height - 26 - tbY;
-  const stampSrc = installer.stampImage || installer.signatureImage;
+  const hasStamp = Boolean(installer.stampImage);
+  const hasSignature = Boolean(installer.signatureImage);
+  const hasAnyMark = hasStamp || hasSignature;
 
   return (
     <g>
@@ -143,21 +142,46 @@ function TitleBlock({
           </Txt>
         </g>
       ))}
-      {stampSrc ? (
+      {hasAnyMark ? (
         <g>
           <Txt x={tbX + 345} y={tbY + 10} anchor="middle" size={7} weight="bold">
             ΣΦΡΑΓΙΔΑ – ΥΠΟΓΡΑΦΗ
           </Txt>
-          <image
-            href={stampSrc}
-            x={tbX + 276}
-            y={tbY + 13}
-            width={138}
-            height={tbH - 26}
-            preserveAspectRatio="xMidYMid meet"
-          >
-            <title>Ψηφιακή σφραγίδα και υπογραφή εγκαταστάτη</title>
-          </image>
+          {hasStamp && hasSignature ? (
+            <>
+              <image
+                href={installer.stampImage}
+                x={tbX + 276}
+                y={tbY + 13}
+                width={66}
+                height={tbH - 26}
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <title>Ψηφιακή σφραγίδα εγκαταστάτη</title>
+              </image>
+              <image
+                href={installer.signatureImage}
+                x={tbX + 348}
+                y={tbY + 13}
+                width={66}
+                height={tbH - 26}
+                preserveAspectRatio="xMidYMid meet"
+              >
+                <title>Ψηφιακή υπογραφή εγκαταστάτη</title>
+              </image>
+            </>
+          ) : (
+            <image
+              href={installer.stampImage || installer.signatureImage}
+              x={tbX + 276}
+              y={tbY + 13}
+              width={138}
+              height={tbH - 26}
+              preserveAspectRatio="xMidYMid meet"
+            >
+              <title>Ψηφιακή σφραγίδα και υπογραφή εγκαταστάτη</title>
+            </image>
+          )}
           <Txt x={tbX + 345} y={tbY + tbH - 4} anchor="middle" size={7} fill={GREY}>
             Φύλλο {pageNumber}/{totalPages}
           </Txt>
@@ -312,11 +336,6 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
   const width = scale === "fit" ? "100%" : `${Math.round(W * scale)}px`;
   const rangeLabel =
     n > 0 ? `${circuitCode(circuitOffset)}–${circuitCode(circuitOffset + n - 1)}` : "—";
-
-  // Table row y helper
-  const rowY = (r: number) => ZY.tableTop + ZY.tableRow * r;
-  const tableBottom = rowY(TABLE_ROWS.length) + 120; // extra for description
-  const descRowY = rowY(TABLE_ROWS.length);
 
   return (
     <div className="diagram-page bg-white shadow-sheet print:shadow-none">
@@ -559,7 +578,7 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
 
               {/* Zone 6: Load label (rotated) */}
               <ArrowDown x={x} y={ZY.row6 + 48} />
-              <Txt x={x + 4} y={ZY.row6 + 46} rotate={-90} size={10}>
+              <Txt x={x - 14} y={ZY.row6 + 46} rotate={-90} size={10}>
                 {clip(c.description || "—", 20)}
               </Txt>
 
@@ -578,84 +597,6 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
             x2={circEnd} y2={ZY.frameBottom}
             stroke={INK} strokeWidth={1.2}
           />
-        )}
-
-        {/* ── BOM table ────────────────────────────────────────────── */}
-        {n > 0 && (
-          <g>
-            {/* Horizontal header lines */}
-            {TABLE_ROWS.map((h, r) => (
-              <g key={h}>
-                <line
-                  x1={TABLE_LEFT} y1={rowY(r)}
-                  x2={circEnd} y2={rowY(r)}
-                  stroke={INK} strokeWidth={r === 0 ? 1.2 : 0.5}
-                />
-                <Txt x={TABLE_LEFT + 6} y={rowY(r) + 15} size={8.5} weight="bold">
-                  {h}
-                </Txt>
-              </g>
-            ))}
-            {/* Description row (tall) */}
-            <line
-              x1={TABLE_LEFT} y1={descRowY}
-              x2={circEnd} y2={descRowY}
-              stroke={INK} strokeWidth={1.2}
-            />
-            <Txt x={TABLE_LEFT + 6} y={descRowY + 20} size={8.5} weight="bold">Περιγραφή</Txt>
-            <line
-              x1={TABLE_LEFT} y1={tableBottom}
-              x2={circEnd} y2={tableBottom}
-              stroke={INK} strokeWidth={1.2}
-            />
-            {/* Left border */}
-            <line
-              x1={TABLE_LEFT} y1={rowY(0)}
-              x2={TABLE_LEFT} y2={tableBottom}
-              stroke={INK} strokeWidth={1.2}
-            />
-            {/* Column dividers */}
-            {Array.from({ length: n + 1 }, (_, k) => (
-              <line
-                key={k}
-                x1={CIRC_START + k * COL_W} y1={rowY(0)}
-                x2={CIRC_START + k * COL_W} y2={tableBottom}
-                stroke={INK}
-                strokeWidth={k === 0 || k === n ? 1.2 : 0.5}
-              />
-            ))}
-            {/* Data cells */}
-            {circuits.map((c, i) => {
-              const x = cx(i);
-              const absIdx = circuitOffset + i;
-              const kw = estimateCircuitPowerKw(c);
-              return (
-                <g key={c.id}>
-                  <Txt x={x} y={rowY(0) + 16} anchor="middle" weight="bold" size={11}>
-                    {circuitCode(absIdx)}
-                  </Txt>
-                  <Txt x={x} y={rowY(1) + 16} anchor="middle" size={9}>
-                    {c.curve}{c.amps}A
-                  </Txt>
-                  <Txt x={x} y={rowY(2) + 16} anchor="middle" size={9}>
-                    {c.poles}
-                  </Txt>
-                  <Txt x={x} y={rowY(3) + 16} anchor="middle" size={9}>
-                    NYM {c.cable}
-                  </Txt>
-                  <Txt x={x} y={rowY(4) + 16} anchor="middle" size={9}>
-                    {phaseLabel(c)}
-                  </Txt>
-                  <Txt x={x} y={rowY(5) + 16} anchor="middle" size={9}>
-                    {kw.toFixed(2)}
-                  </Txt>
-                  <Txt x={x + 4} y={tableBottom - 6} rotate={-90} size={10}>
-                    {clip(c.description || "—", 24)}
-                  </Txt>
-                </g>
-              );
-            })}
-          </g>
         )}
 
         {/* ── Legend reference or inline note ───────────────────────── */}
@@ -691,25 +632,188 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
 function InlineLegend({ cfg, y }: { cfg: PanelConfig; y: number }) {
   const usage = computeLegendUsage(cfg);
   const items = legendItems(usage);
-  const colW = 110;
+  const colW = 220;
+  const rowH = 38;
   return (
     <g>
       <Txt x={TABLE_LEFT} y={y + 10} size={9} weight="bold">
         ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ (IEC 60617)
       </Txt>
-      {items.slice(0, 7).map(([kind, label], k) => {
-        const ix = TABLE_LEFT + 10 + k * colW;
-        const iy = y + 24;
+      {items.slice(0, 6).map(([kind, label], k) => {
+        const col = k % 3;
+        const row = Math.floor(k / 3);
+        const ix = TABLE_LEFT + 12 + col * colW;
+        const iy = y + 20 + row * rowH;
         return (
           <g key={kind}>
-            <g transform={`translate(${ix} ${iy}) scale(0.68)`}>
+            <g transform={`translate(${ix} ${iy}) scale(0.55)`}>
               <LegendSymbol kind={kind} x={0} y={0} />
             </g>
-            <Txt x={ix + 24} y={iy + 22} size={8}>{label}</Txt>
+            <Txt x={ix + 24} y={iy + 18} size={8.5}>{label}</Txt>
           </g>
         );
       })}
     </g>
+  );
+}
+
+// ── Summary Load Table sheet (separate 2nd A4 page) ─────────────────────────
+function LoadTableSheetSvg({
+  cfg,
+  installer,
+  pageNumber,
+  totalPages,
+  scale,
+}: {
+  cfg: PanelConfig;
+  installer: Installer;
+  pageNumber: number;
+  totalPages: number;
+  scale: number | "fit";
+}) {
+  const W = 1180;
+  const H = ZY.height;
+  const width = scale === "fit" ? "100%" : `${Math.round(W * scale)}px`;
+  const tableX = TABLE_LEFT;
+  const tableW = W - TABLE_LEFT * 2;
+  const headerY = 104;
+  const rowH = 24;
+  const cols = [
+    { label: "Κύκλωμα", w: 78, anchor: "middle" as const },
+    { label: "Αμπέρ / Καμπύλη", w: 120, anchor: "middle" as const },
+    { label: "Πόλοι", w: 74, anchor: "middle" as const },
+    { label: "Καλώδιο (mm²)", w: 138, anchor: "middle" as const },
+    { label: "Φάση", w: 74, anchor: "middle" as const },
+    { label: "Φορτίο (kW)", w: 100, anchor: "middle" as const },
+    { label: "Περιγραφή", w: tableW - 584, anchor: "start" as const },
+  ];
+  const colX: number[] = [];
+  cols.reduce((acc, col) => {
+    colX.push(acc);
+    return acc + col.w;
+  }, tableX);
+  const visibleCircuits = cfg.circuits.slice(0, 22);
+  const tableBottom = headerY + rowH * (visibleCircuits.length + 1);
+  const totalKw = cfg.circuits.reduce((sum, c) => sum + estimateCircuitPowerKw(c), 0);
+
+  return (
+    <div
+      className="diagram-page bg-white shadow-sheet print:shadow-none"
+      style={{ pageBreakBefore: "always", breakBefore: "page" }}
+    >
+      <svg
+        data-diagram-page="load-table"
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox={`0 0 ${W} ${H}`}
+        width={W}
+        height={H}
+        style={{ width, height: "auto", display: "block" }}
+        fontFamily={FONT}
+        role="img"
+        aria-label={`Συγκεντρωτικός πίνακας φορτίων — Φύλλο ${pageNumber} από ${totalPages}`}
+      >
+        <SheetFrame width={W} height={H} />
+
+        <Txt x={TABLE_LEFT} y={56} size={15} weight="bold">
+          ΣΥΓΚΕΝΤΡΩΤΙΚΟΣ ΠΙΝΑΚΑΣ ΦΟΡΤΙΩΝ
+        </Txt>
+        <Txt x={TABLE_LEFT} y={74} size={10} fill={GREY}>
+          {clip(cfg.panelName || "Πίνακας", 52)} · {supplyLabel(cfg.supply)} · {cfg.circuits.length}{" "}
+          αναχωρήσεις · Συνολική εκτιμώμενη ισχύς: {totalKw.toFixed(2)} kW
+        </Txt>
+
+        <rect
+          x={tableX}
+          y={headerY}
+          width={tableW}
+          height={rowH}
+          fill="#f4f4f5"
+          stroke={INK}
+          strokeWidth={1.1}
+        />
+        {cols.map((col, ci) => {
+          const x0 = colX[ci] ?? tableX;
+          const tx = col.anchor === "middle" ? x0 + col.w / 2 : x0 + 8;
+          return (
+            <g key={col.label}>
+              {ci > 0 && (
+                <line
+                  x1={x0}
+                  y1={headerY}
+                  x2={x0}
+                  y2={tableBottom}
+                  stroke={INK}
+                  strokeWidth={0.5}
+                />
+              )}
+              <Txt x={tx} y={headerY + 16} anchor={col.anchor} size={9} weight="bold">
+                {col.label}
+              </Txt>
+            </g>
+          );
+        })}
+
+        {visibleCircuits.map((c, idx) => {
+          const y = headerY + rowH * (idx + 1);
+          const kw = estimateCircuitPowerKw(c);
+          const values = [
+            circuitCode(idx),
+            `${c.curve}${c.amps}A`,
+            c.poles,
+            `NYM ${c.cable}`,
+            phaseLabel(c),
+            kw.toFixed(2),
+            clip(c.description || "—", 62),
+          ];
+          return (
+            <g key={c.id}>
+              <line
+                x1={tableX}
+                y1={y + rowH}
+                x2={tableX + tableW}
+                y2={y + rowH}
+                stroke={INK}
+                strokeWidth={0.5}
+              />
+              {cols.map((col, ci) => {
+                const x0 = colX[ci] ?? tableX;
+                const tx = col.anchor === "middle" ? x0 + col.w / 2 : x0 + 8;
+                return (
+                  <Txt
+                    key={col.label}
+                    x={tx}
+                    y={y + 16}
+                    anchor={col.anchor}
+                    size={9}
+                    weight={ci === 0 ? "bold" : undefined}
+                  >
+                    {values[ci] ?? "—"}
+                  </Txt>
+                );
+              })}
+            </g>
+          );
+        })}
+
+        <rect
+          x={tableX}
+          y={headerY}
+          width={tableW}
+          height={tableBottom - headerY}
+          fill="none"
+          stroke={INK}
+          strokeWidth={1.1}
+        />
+
+        <TitleBlock
+          cfg={cfg}
+          installer={installer}
+          width={W}
+          pageNumber={pageNumber}
+          totalPages={totalPages}
+        />
+      </svg>
+    </div>
   );
 }
 
@@ -887,31 +991,47 @@ function LegendSheetSvg({
 }
 
 // ── Main exported component ──────────────────────────────────────────────────
-export const Diagram = forwardRef<SVGSVGElement, { cfg: PanelConfig; scale: number | "fit" }>(
-  function Diagram({ cfg, scale }, ref) {
+export const Diagram = forwardRef<
+  SVGSVGElement,
+  { cfg: PanelConfig; scale: number | "fit"; includeLoadTable?: boolean }
+>(
+  function Diagram({ cfg, scale, includeLoadTable = false }, ref) {
     const [installer, setInstaller] = useState<Installer>(emptyInstaller);
     useEffect(() => {
       setInstaller(loadInstaller());
     }, []);
 
     if (!shouldPaginateDiagram(cfg.circuits.length)) {
+      const totalPages = includeLoadTable && cfg.circuits.length > 0 ? 2 : 1;
       return (
-        <CircuitSheetSvg
-          ref={ref}
-          cfg={cfg}
-          installer={installer}
-          circuits={cfg.circuits}
-          circuitOffset={0}
-          pageNumber={1}
-          totalPages={1}
-          isPaginated={false}
-          scale={scale}
-        />
+        <div className="space-y-6 print:space-y-0">
+          <CircuitSheetSvg
+            ref={ref}
+            cfg={cfg}
+            installer={installer}
+            circuits={cfg.circuits}
+            circuitOffset={0}
+            pageNumber={1}
+            totalPages={totalPages}
+            isPaginated={false}
+            scale={scale}
+          />
+          {includeLoadTable && cfg.circuits.length > 0 && (
+            <LoadTableSheetSvg
+              cfg={cfg}
+              installer={installer}
+              pageNumber={2}
+              totalPages={totalPages}
+              scale={scale}
+            />
+          )}
+        </div>
       );
     }
 
     const pages = paginateCircuitPages(cfg.circuits, CIRCUITS_PER_DIAGRAM_PAGE);
-    const totalPages = pages.length + 1;
+    const hasLoadTable = includeLoadTable && cfg.circuits.length > 0;
+    const totalPages = pages.length + (hasLoadTable ? 2 : 1);
     let offset = 0;
 
     return (
@@ -934,6 +1054,15 @@ export const Diagram = forwardRef<SVGSVGElement, { cfg: PanelConfig; scale: numb
             />
           );
         })}
+        {hasLoadTable && (
+          <LoadTableSheetSvg
+            cfg={cfg}
+            installer={installer}
+            pageNumber={pages.length + 1}
+            totalPages={totalPages}
+            scale={scale}
+          />
+        )}
         <LegendSheetSvg
           cfg={cfg}
           installer={installer}

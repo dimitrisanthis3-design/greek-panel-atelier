@@ -46,4 +46,19 @@ describe("Diagram multi-page pagination", () => {
     expect(legendSvgs[0]?.textContent).toContain("ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ");
     expect(legendSvgs[0]?.textContent).toContain("Φύλλο 3/3");
   });
+
+  it("renders summary load table on a separate 2nd A4 page when includeLoadTable is enabled", () => {
+    const cfg = defaultConfig();
+    const { container } = render(<Diagram cfg={cfg} scale="fit" includeLoadTable />);
+    const pages = container.querySelectorAll(".diagram-page");
+    const loadTableSvg = container.querySelector("svg[data-diagram-page='load-table']");
+
+    expect(pages).toHaveLength(2);
+    expect(loadTableSvg).not.toBeNull();
+    expect((pages[1] as HTMLElement).style.pageBreakBefore).toBe("always");
+    const descHeaders = Array.from(loadTableSvg?.querySelectorAll("text") ?? []).filter(
+      (el) => el.textContent === "Περιγραφή",
+    );
+    expect(descHeaders).toHaveLength(1);
+  });
 });

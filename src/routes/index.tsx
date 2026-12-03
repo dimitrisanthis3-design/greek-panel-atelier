@@ -85,6 +85,7 @@ function Index() {
   const [ready, setReady] = useState(false);
   const [savedOk, setSavedOk] = useState(true);
   const [zoom, setZoom] = useState<number | "fit">("fit");
+  const [includeLoadTable, setIncludeLoadTable] = useState(true);
   const svgRef = useRef<SVGSVGElement>(null);
   const idRef = useRef(1000);
   const checks = useMemo(() => runChecks(cfg), [cfg]);
@@ -252,6 +253,15 @@ function Index() {
                   <Printer />
                   Εκτύπωση / Αποθήκευση PDF
                 </Button>
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs text-foreground">
+                  <input
+                    type="checkbox"
+                    checked={includeLoadTable}
+                    onChange={(e) => setIncludeLoadTable(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>Συμπερίληψη Πίνακα Φορτίων στην εκτύπωση (2η σελίδα Α4)</span>
+                </label>
                 <div className="ml-auto flex items-center gap-1 rounded-md border border-input bg-background p-0.5">
                   <Button
                     variant="ghost"
@@ -347,7 +357,7 @@ function Index() {
                 zoom === "fit" ? "w-full max-w-[1500px]" : "w-max",
               )}
             >
-              <Diagram ref={svgRef} cfg={cfg} scale={zoom} />
+              <Diagram ref={svgRef} cfg={cfg} scale={zoom} includeLoadTable={includeLoadTable} />
             </div>
           ) : (
             <BomTable
