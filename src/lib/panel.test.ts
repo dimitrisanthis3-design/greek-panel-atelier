@@ -79,7 +79,7 @@ describe("runChecks", () => {
 describe("switchSupply / withPoles", () => {
   it("spreads single-pole lines over L1-L2-L3 and picks a 4P RCD when going three-phase", () => {
     const tri = switchSupply(defaultConfig(), "tri");
-    expect(tri.circuits.map((c) => c.phase)).toEqual(["L1", "L2", "L3", "L1", "L2"]);
+    expect(tri.circuits.map((c) => c.phase)).toEqual(["L1", "L2", "L3", "L1", "L2", "L3"]);
     expect(tri.rcdPoles).toBe("4P");
   });
 

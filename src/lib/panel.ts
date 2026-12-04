@@ -378,6 +378,15 @@ export function defaultConfig(): PanelConfig {
         cable: "3x2.5",
         phase: "L",
       },
+      {
+        id: "c6",
+        poles: "1P",
+        amps: 10,
+        curve: "B",
+        description: "Φωτισμός 2",
+        cable: "3x1.5",
+        phase: "L",
+      },
     ],
   };
 }

@@ -5,6 +5,7 @@ import {
   Eraser,
   ImagePlus,
   LayoutGrid,
+  Loader2,
   MousePointer2,
   Plus,
   Printer,
@@ -14,6 +15,7 @@ import {
   RotateCw,
   Ruler,
   Scale,
+  Sparkles,
   Trash2,
   Undo2,
   Wand2,
@@ -26,6 +28,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { downloadSvg } from "@/lib/export-svg";
 import { fileSlug } from "@/lib/csv";
+import { scanFloorplan } from "@/lib/scan-floorplan";
+import { loadInstaller } from "@/lib/storage";
+import { defaultInstaller, type InstallerInfo } from "@/lib/yde";
 import {
   balanceThreePhaseCircuits,
   calculateVoltageDrop,
@@ -104,7 +109,7 @@ const LEGEND_LABELS: Record<PlanSymbolKind, string> = {
 
 const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50];
 const CANVAS_W = 1190;
-const CANVAS_H = 620;
+const CANVAS_H = 760;
 
 interface DragState {
   kind: "room" | "symbol";
@@ -553,7 +558,14 @@ function PlanSymbolGlyph({
 
 export function FloorPlanTab({ cfg, onChange }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const aiInputRef = useRef<HTMLInputElement>(null);
   const [subView, setSubView] = useState<"plan" | "calc">("plan");
+  const [aiScanning, setAiScanning] = useState(false);
+  const [installer, setInstaller] = useState<InstallerInfo>(() => defaultInstaller());
+
+  useEffect(() => {
+    setInstaller(loadInstaller());
+  }, []);
 
   // Δωμάτια & σύμβολα ζουν μέσα στο PanelConfig (cfg.plan) ώστε να αποθηκεύονται
   // αυτόματα στο localStorage και να μη χάνονται όταν αλλάζει καρτέλα.
@@ -582,6 +594,114 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       : { ...curr, plan: nextPlan };
     onChangeRef.current(nextCfg);
   }, []);
+
+  const handleAiFloorplanFile = useCallback(
+    async (file: File) => {
+      setAiScanning(true);
+      try {
+        const res = await scanFloorplan(file);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        const recognizedRooms = res.data.rooms;
+        if (recognizedRooms.length === 0) {
+          toast.error("Δεν αναγνωρίστηκαν χώροι στην κάτοψη.");
+          return;
+        }
+
+        const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(recognizedRooms.length))));
+        const nextRooms: PlanRoom[] = [];
+        const nextSymbols: PlanSymbol[] = [];
+        const startX = 40;
+        const startY = 40;
+        const cellW = 280;
+        const cellH = 220;
+
+        const addSym = (
+          kind: PlanSymbolKind,
+          rx: number,
+          ry: number,
+          idx: number,
+          roomW: number,
+          roomH: number,
+        ) => {
+          const perRow = Math.max(2, Math.floor((roomW - 40) / 42));
+          const col = idx % perRow;
+          const row = Math.floor(idx / perRow);
+          const x = Math.min(rx + roomW - 22, rx + 26 + col * 42);
+          const y = Math.min(ry + roomH - 22, ry + 48 + row * 38);
+          nextSymbols.push({
+            id: `ai-s-${nextSymbols.length + 1}-${Date.now()}`,
+            kind,
+            x,
+            y,
+            rotation: 0,
+          });
+        };
+
+        recognizedRooms.forEach((rm, i) => {
+          const col = i % cols;
+          const row = Math.floor(i / cols);
+          const x = startX + col * (cellW + 16);
+          const y = startY + row * (cellH + 16);
+          const wMeters = 4.5;
+          const hMeters = 3.5;
+          const roomW = wMeters * PLAN_PX_PER_METER;
+          const roomH = hMeters * PLAN_PX_PER_METER;
+
+          nextRooms.push({
+            id: `ai-r-${i + 1}-${Date.now()}`,
+            name: rm.name || `Χώρος ${i + 1}`,
+            x,
+            y,
+            wMeters,
+            hMeters,
+          });
+
+          let sIdx = 0;
+          const pushMany = (kind: PlanSymbolKind, count: number) => {
+            const n = Math.min(12, Math.max(0, Math.round(count || 0)));
+            for (let k = 0; k < n; k++) {
+              addSym(kind, x, y, sIdx++, roomW, roomH);
+            }
+          };
+          pushMany("light_ceiling", rm.counts.lights);
+          pushMany("switch_1way", rm.counts.switches);
+          pushMany("switch_2way", rm.counts.switches_2way);
+          pushMany("switch_double", rm.counts.switches_double);
+          pushMany("socket_single", rm.counts.sockets + rm.counts.sockets_waterproof);
+          pushMany("socket_double", rm.counts.sockets_heavy);
+          pushMany("cooker", rm.counts.cooker);
+          pushMany("heater", rm.counts.heater);
+          pushMany("ac", rm.counts.ac);
+          pushMany("washer", rm.counts.washer);
+        });
+
+        setHistoryBoth(pushPlanHistory(historyRef.current, cfgRef.current.plan));
+        applyPlanUpdate({ rooms: nextRooms, symbols: nextSymbols });
+        toast.success(
+          `Αναγνωρίστηκαν ${nextRooms.length} χώροι και ${nextSymbols.length} σύμβολα από την κάτοψη.`,
+        );
+      } catch {
+        toast.error("Σφάλμα κατά την ανάλυση της κάτοψης με AI.");
+      } finally {
+        setAiScanning(false);
+        if (aiInputRef.current) aiInputRef.current.value = "";
+      }
+    },
+    [applyPlanUpdate, setHistoryBoth],
+  );
+
+  const usedLegendKinds = useMemo(() => {
+    const counts = new Map<PlanSymbolKind, number>();
+    for (const s of symbols) {
+      counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
+    }
+    const used = PLAN_SYMBOL_KINDS.filter((k) => (counts.get(k) ?? 0) > 0);
+    const list = used.length > 0 ? used.slice(0, 6) : PLAN_SYMBOL_KINDS.slice(0, 6);
+    return list.map((kind) => ({ kind, count: counts.get(kind) ?? 0 }));
+  }, [symbols]);
 
   const commitPlan = useCallback(
     (nextPlan: PlanData, coalesceKey?: string) => {
@@ -1116,6 +1236,32 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 Ctrl+Y
               </span>
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => aiInputRef.current?.click()}
+              disabled={aiScanning}
+              title="Αυτόματη αναγνώριση χώρων και συμβόλων από PDF ή εικόνα κάτοψης με AI"
+              className="h-8 gap-1.5 px-2.5 text-xs"
+            >
+              {aiScanning ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5 text-electric-ink" />
+              )}
+              {aiScanning ? "Ανάλυση AI…" : "Εισαγωγή Κάτοψης (PDF / Εικόνα) με AI"}
+            </Button>
+            <input
+              ref={aiInputRef}
+              type="file"
+              accept="image/jpeg,image/png,application/pdf,.pdf"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleAiFloorplanFile(f);
+              }}
+            />
             <Button
               type="button"
               size="sm"
@@ -1784,39 +1930,143 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                   })}
                 </g>
 
-                <rect
-                  x="20"
-                  y="535"
-                  width="1150"
-                  height="65"
-                  fill="#f8fafc"
-                  stroke="#0f172a"
-                  strokeWidth="1.5"
-                />
-                <text
-                  x="35"
-                  y="558"
-                  fontSize="13"
-                  fontWeight="bold"
-                  fontFamily="Arial"
-                  fill="#0f172a"
-                >
-                  ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ (ΥΔΕ - IEC 60617)
-                </text>
-                <text x="35" y="578" fontSize="11" fontFamily="Arial" fill="#334155">
-                  Έργο: {cfg.project || "—"} | Πίνακας: {cfg.panelName || "—"} | Μελετητής:{" "}
-                  {cfg.designer || "—"} | Ημ/νία: {cfg.date || "—"}
-                </text>
-                <text
-                  x="1155"
-                  y="578"
-                  textAnchor="end"
-                  fontSize="10"
-                  fontFamily="Arial"
-                  fill="#64748b"
-                >
-                  (Κλικ για επιλογή · R περιστροφή 45° · Διπλό κλικ διαγραφή)
-                </text>
+                {/* Κάτω Υπόμνημα Χρησιμοποιούμενων Συμβόλων IEC 60617 (πλέγμα 2x3) */}
+                <g aria-label="Υπόμνημα χρησιμοποιούμενων συμβόλων IEC 60617">
+                  <rect
+                    x="20"
+                    y="535"
+                    width="1150"
+                    height="100"
+                    fill="#ffffff"
+                    stroke="#0f172a"
+                    strokeWidth="1.4"
+                  />
+                  <line x1="20" y1="559" x2="1170" y2="559" stroke="#0f172a" strokeWidth="1" />
+                  <text
+                    x="34"
+                    y="551"
+                    fontSize="11"
+                    fontWeight="bold"
+                    fontFamily="Arial"
+                    fill="#0f172a"
+                  >
+                    ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ IEC 60617
+                  </text>
+                  {usedLegendKinds.map((item, idx) => {
+                    const col = idx % 3;
+                    const row = Math.floor(idx / 3);
+                    const cellX = 36 + col * 380;
+                    const cellY = 582 + row * 34;
+                    return (
+                      <g key={item.kind}>
+                        <g transform={`translate(${cellX + 14}, ${cellY}) scale(0.75)`}>
+                          <PlanSymbolGlyph kind={item.kind} />
+                        </g>
+                        <text
+                          x={cellX + 42}
+                          y={cellY + 4}
+                          fontSize="10.5"
+                          fontWeight="bold"
+                          fontFamily="Arial"
+                          fill="#0f172a"
+                        >
+                          {LEGEND_LABELS[item.kind]}
+                          {item.count > 0 ? ` (${item.count})` : ""}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </g>
+
+                {/* Καρτούλα Τίτλου CAD (ίδια δομή με Μονογραμμικό) */}
+                <g aria-label="Καρτούλα τίτλου CAD">
+                  <rect
+                    x="20"
+                    y="645"
+                    width="1150"
+                    height="100"
+                    fill="#ffffff"
+                    stroke="#0f172a"
+                    strokeWidth="1.6"
+                  />
+                  <line x1="20" y1="675" x2="940" y2="675" stroke="#0f172a" strokeWidth="1.1" />
+                  <line x1="940" y1="645" x2="940" y2="745" stroke="#0f172a" strokeWidth="1.4" />
+                  <line x1="480" y1="675" x2="480" y2="745" stroke="#0f172a" strokeWidth="1" />
+                  <line x1="20" y1="710" x2="940" y2="710" stroke="#0f172a" strokeWidth="1" />
+                  <text
+                    x="34"
+                    y="665"
+                    fontSize="13"
+                    fontWeight="bold"
+                    fontFamily="Arial"
+                    fill="#0f172a"
+                  >
+                    ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ
+                  </text>
+                  <text x="34" y="697" fontSize="11" fontFamily="Arial" fill="#0f172a">
+                    <tspan fontWeight="bold">Έργο:</tspan> {cfg.project || "—"}
+                  </text>
+                  <text x="494" y="697" fontSize="11" fontFamily="Arial" fill="#0f172a">
+                    <tspan fontWeight="bold">Ιδιοκτήτης:</tspan> {cfg.yde.ownerName || "—"}
+                  </text>
+                  <text x="34" y="732" fontSize="11" fontFamily="Arial" fill="#0f172a">
+                    <tspan fontWeight="bold">Μελετητής:</tspan>{" "}
+                    {cfg.designer || installer.name || "—"}
+                  </text>
+                  <text x="494" y="732" fontSize="11" fontFamily="Arial" fill="#0f172a">
+                    <tspan fontWeight="bold">Ημερομηνία:</tspan>{" "}
+                    {cfg.date || new Date().toLocaleDateString("el-GR")}
+                  </text>
+                  <text
+                    x="1055"
+                    y="661"
+                    textAnchor="middle"
+                    fontSize="9"
+                    fontWeight="bold"
+                    fontFamily="Arial"
+                    fill="#334155"
+                  >
+                    ΣΦΡΑΓΙΔΑ – ΥΠΟΓΡΑΦΗ
+                  </text>
+                  {installer.stampImage && installer.signatureImage ? (
+                    <>
+                      <image
+                        href={installer.stampImage}
+                        x="950"
+                        y="667"
+                        width="100"
+                        height="72"
+                        preserveAspectRatio="xMidYMid meet"
+                      />
+                      <image
+                        href={installer.signatureImage}
+                        x="1058"
+                        y="667"
+                        width="100"
+                        height="72"
+                        preserveAspectRatio="xMidYMid meet"
+                      />
+                    </>
+                  ) : installer.stampImage ? (
+                    <image
+                      href={installer.stampImage}
+                      x="965"
+                      y="667"
+                      width="180"
+                      height="72"
+                      preserveAspectRatio="xMidYMid meet"
+                    />
+                  ) : installer.signatureImage ? (
+                    <image
+                      href={installer.signatureImage}
+                      x="965"
+                      y="667"
+                      width="180"
+                      height="72"
+                      preserveAspectRatio="xMidYMid meet"
+                    />
+                  ) : null}
+                </g>
               </svg>
             </div>
           </div>

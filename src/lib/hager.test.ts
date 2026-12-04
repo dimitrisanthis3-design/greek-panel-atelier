@@ -49,7 +49,7 @@ describe("buildBom", () => {
       "LF440Gx1",
       "SVN122x1",
       "CDA240Dx1",
-      "MBN110x1",
+      "MBN110x2",
       "MCN116x2",
       "MCN525x1",
       "MCN520x1",
