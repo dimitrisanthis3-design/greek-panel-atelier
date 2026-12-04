@@ -1,7 +1,8 @@
 // Floorplan (ΕΗΕ / ΥΔΕ) AI scan: recognizes rooms and counts IEC 60617 / Greek ΥΔΕ
 // electrical symbols per room from a PDF, JPG or PNG file using the user's Gemini API key.
 import { KATAGRAFI_ROW_SPECS, type KatagrafiData, type KatagrafiRowKey } from "./katagrafi";
-import { requestGeminiJson, type GeminiResult } from "./scan.client";
+import { createClientOnlyFn } from "@tanstack/react-start";
+import type { GeminiResult } from "./scan.client";
 import { loadGeminiKey } from "./storage";
 
 export const FLOORPLAN_LOAD_KEYS = [
@@ -306,11 +307,12 @@ async function resolveFloorplanPayload(
 }
 
 /** Low-level Gemini floorplan scan call matching scanWithGemini(apiKey, mimeType, base64). */
-export async function scanFloorplanWithGemini(
+export const scanFloorplanWithGemini = createClientOnlyFn(async (
   apiKey: string,
   mimeType: FloorplanMimeType,
   base64: string,
-): Promise<FloorplanScanResponse> {
+): Promise<FloorplanScanResponse> => {
+  const { requestGeminiJson } = await import("./scan.client");
   return requestGeminiJson({
     apiKey,
     parts: [{ inlineData: { mimeType, data: base64 } }, { text: FLOORPLAN_SCAN_PROMPT }],
@@ -319,7 +321,7 @@ export async function scanFloorplanWithGemini(
     emptyResultError:
       "Δεν αναγνωρίστηκαν χώροι ή ηλεκτρολογικά σύμβολα στην κάτοψη. Δοκιμάστε πιο καθαρή λήψη ή PDF.",
   });
-}
+});
 
 /**
  * Analyze an EHE electrical floorplan (PDF, JPG, or PNG) using the user's stored Gemini API key
