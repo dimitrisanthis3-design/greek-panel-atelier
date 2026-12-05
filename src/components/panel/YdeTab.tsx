@@ -160,9 +160,6 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
   const [pendingPrint, setPendingPrint] = useState(false);
   const [folderPreview, setFolderPreview] = useState<FolderDoc | null>(null);
   const [includeYdeDeclaration, setIncludeYdeDeclaration] = useState(false);
-  const [protocolStandard, setProtocolStandard] = useState<"ΕΛΟΤ 60364" | "ΕΛΟΤ HD 384" | "ΚΕΗΕ">(
-    "ΕΛΟΤ 60364",
-  );
   const [installationUseOpen, setInstallationUseOpen] = useState(false);
   const [installationUseQuery, setInstallationUseQuery] = useState("");
 
@@ -648,6 +645,29 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
   /* ------------------------------------------------------------- 04 · Μετρήσεις & Έλεγχοι */
   const measurementsView = (
     <div className="mx-auto max-w-3xl space-y-6">
+      {/* 1:1 Πρωτόκολλο Ελέγχου απευθείας στο Βήμα 04 */}
+      <section className="mx-auto max-w-[210mm] space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <h3 className="text-sm font-semibold tracking-tight">
+            Πρωτόκολλο Ελέγχου
+          </h3>
+          <Button size="sm" variant="outline" onClick={() => window.print()}>
+            <Printer className="h-3.5 w-3.5" />
+            Εκτύπωση Πρωτοκόλλου
+          </Button>
+        </div>
+        <ProtocolDocument
+          doc={protocolDoc}
+          onOwnerRoleChange={(ownerRole) => setYde({ ownerRole })}
+          onCheckKindChange={(checkKind) => setYde({ checkKind })}
+          onNetworkChange={(network) => setYde({ network })}
+          onCheckChange={updateCheck}
+          onEarthTypeChange={(earthType) => setYde({ earthType })}
+          onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
+          onConclusionChange={(conclusion) => setYde({ conclusion })}
+        />
+      </section>
+
       <InfoBanner>
         Προσυμπληρωμένες αποδεκτές τυπικές τιμές: R<sub>iso</sub> &gt; 100 MΩ, I<sub>mess</sub> &lt;
         30 mA, οπτικός έλεγχος «Συμμόρφωση». Οι εκτός ορίων τιμές επισημαίνονται αυτόματα.
@@ -905,28 +925,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
         </div>
       </section>
 
-      {/* 1:1 Πρωτόκολλο Ελέγχου απευθείας στο Βήμα 04 */}
-      <section className="mx-auto max-w-[210mm] space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-          <h3 className="text-sm font-semibold tracking-tight">
-            Πρωτόκολλο Ελέγχου ({protocolStandard}) — Προεπισκόπηση &amp; Άμεση Συμπλήρωση 1:1
-          </h3>
-          <Button size="sm" variant="outline" onClick={() => window.print()}>
-            <Printer className="h-3.5 w-3.5" />
-            Εκτύπωση Πρωτοκόλλου
-          </Button>
-        </div>
-        <ProtocolDocument
-          doc={protocolDoc}
-          onOwnerRoleChange={(ownerRole) => setYde({ ownerRole })}
-          onCheckKindChange={(checkKind) => setYde({ checkKind })}
-          onNetworkChange={(network) => setYde({ network })}
-          onCheckChange={updateCheck}
-          onEarthTypeChange={(earthType) => setYde({ earthType })}
-          onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
-          onConclusionChange={(conclusion) => setYde({ conclusion })}
-        />
-      </section>
+
     </div>
   );
 
@@ -1077,22 +1076,22 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
 
   const govGrText = useMemo(() => {
     const installerName = installer.name.trim() || "____________________";
-    const supplyNo = cfg.yde.supplyNumber.trim() || "____________________";
-    const dateStr = cfg.date.trim() || new Date().toLocaleDateString("el-GR");
+    const supplyNo = cfg.yde.supplyNo.trim() || "____________________";
+    const dateStr = cfg.date.trim() || "____________________";
     return (
       `Με ατομική μου ευθύνη και γνωρίζοντας τις κυρώσεις που προβλέπονται από τις διατάξεις της παρ. 6 του άρθρου 22 του Ν. 1599/1986, δηλώνω ότι:\n\n` +
       `Ενημερώθηκα από τον αδειούχο ηλεκτρολόγο εγκαταστάτη ${installerName} για τα αποτελέσματα του ελέγχου της εσωτερικής ηλεκτρικής εγκατάστασης με αριθμό παροχής ΔΕΔΔΗΕ ${supplyNo}, καθώς και για την υποχρέωση τακτικού επανελέγχου της εγκατάστασης σύμφωνα με την κείμενη νομοθεσία (Ν. 4483/1965 & ΦΕΚ Β' 4654/2021).\n\n` +
       `Ημερομηνία: ${dateStr}`
     );
-  }, [installer.name, cfg.yde.supplyNumber, cfg.date]);
+  }, [installer.name, cfg.yde.supplyNo, cfg.date]);
 
   const govGrMailto = useMemo(() => {
     const subject = encodeURIComponent(
-      `Υπεύθυνη Δήλωση Πελάτη (gov.gr) - Παροχή ${cfg.yde.supplyNumber.trim() || "ΕΗΕ"}`,
+      `Υπεύθυνη Δήλωση Πελάτη (gov.gr) - Παροχή ${cfg.yde.supplyNo.trim() || "ΕΗΕ"}`,
     );
     const body = encodeURIComponent(govGrText);
     return `mailto:?subject=${subject}&body=${body}`;
-  }, [cfg.yde.supplyNumber, govGrText]);
+  }, [cfg.yde.supplyNo, govGrText]);
 
   const folderDocView = folderPreview ? (
     <div className="mx-auto max-w-[210mm] space-y-4">
@@ -1258,19 +1257,6 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
           04 · Μετρήσεις &amp; Έλεγχοι
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <Select
-            value={protocolStandard}
-            onValueChange={(v) => setProtocolStandard(v as "ΕΛΟΤ 60364" | "ΕΛΟΤ HD 384" | "ΚΕΗΕ")}
-          >
-            <SelectTrigger className="h-8 w-36 bg-card text-xs" aria-label="Πρότυπο Πρωτοκόλλου">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="ΕΛΟΤ 60364">ΕΛΟΤ 60364</SelectItem>
-              <SelectItem value="ΕΛΟΤ HD 384">ΕΛΟΤ HD 384</SelectItem>
-              <SelectItem value="ΚΕΗΕ">ΚΕΗΕ</SelectItem>
-            </SelectContent>
-          </Select>
           <Button
             variant="outline"
             size="sm"

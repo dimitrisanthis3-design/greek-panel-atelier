@@ -28,9 +28,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { downloadSvg } from "@/lib/export-svg";
 import { fileSlug } from "@/lib/csv";
-import { scanFloorplan } from "@/lib/scan-floorplan";
+import { floorplanToKatagrafi, scanFloorplan } from "@/lib/scan-floorplan";
 import { loadInstaller } from "@/lib/storage";
-import { defaultInstaller, type InstallerInfo } from "@/lib/yde";
+import { emptyInstaller, type Installer } from "@/lib/yde";
 import {
   balanceThreePhaseCircuits,
   calculateVoltageDrop,
@@ -109,7 +109,7 @@ const LEGEND_LABELS: Record<PlanSymbolKind, string> = {
 
 const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50];
 const CANVAS_W = 1190;
-const CANVAS_H = 760;
+
 
 interface DragState {
   kind: "room" | "symbol";
@@ -561,7 +561,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const aiInputRef = useRef<HTMLInputElement>(null);
   const [subView, setSubView] = useState<"plan" | "calc">("plan");
   const [aiScanning, setAiScanning] = useState(false);
-  const [installer, setInstaller] = useState<InstallerInfo>(() => defaultInstaller());
+  const [installer, setInstaller] = useState<Installer>(() => emptyInstaller());
 
   useEffect(() => {
     setInstaller(loadInstaller());
@@ -604,85 +604,17 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
           toast.error(res.error);
           return;
         }
-        const recognizedRooms = res.data.rooms;
-        if (recognizedRooms.length === 0) {
+        if (res.result.rooms.length === 0) {
           toast.error("Δεν αναγνωρίστηκαν χώροι στην κάτοψη.");
           return;
         }
-
-        const cols = Math.min(3, Math.max(1, Math.ceil(Math.sqrt(recognizedRooms.length))));
-        const nextRooms: PlanRoom[] = [];
-        const nextSymbols: PlanSymbol[] = [];
-        const startX = 40;
-        const startY = 40;
-        const cellW = 280;
-        const cellH = 220;
-
-        const addSym = (
-          kind: PlanSymbolKind,
-          rx: number,
-          ry: number,
-          idx: number,
-          roomW: number,
-          roomH: number,
-        ) => {
-          const perRow = Math.max(2, Math.floor((roomW - 40) / 42));
-          const col = idx % perRow;
-          const row = Math.floor(idx / perRow);
-          const x = Math.min(rx + roomW - 22, rx + 26 + col * 42);
-          const y = Math.min(ry + roomH - 22, ry + 48 + row * 38);
-          nextSymbols.push({
-            id: `ai-s-${nextSymbols.length + 1}-${Date.now()}`,
-            kind,
-            x,
-            y,
-            rotation: 0,
-          });
-        };
-
-        recognizedRooms.forEach((rm, i) => {
-          const col = i % cols;
-          const row = Math.floor(i / cols);
-          const x = startX + col * (cellW + 16);
-          const y = startY + row * (cellH + 16);
-          const wMeters = 4.5;
-          const hMeters = 3.5;
-          const roomW = wMeters * PLAN_PX_PER_METER;
-          const roomH = hMeters * PLAN_PX_PER_METER;
-
-          nextRooms.push({
-            id: `ai-r-${i + 1}-${Date.now()}`,
-            name: rm.name || `Χώρος ${i + 1}`,
-            x,
-            y,
-            wMeters,
-            hMeters,
-          });
-
-          let sIdx = 0;
-          const pushMany = (kind: PlanSymbolKind, count: number) => {
-            const n = Math.min(12, Math.max(0, Math.round(count || 0)));
-            for (let k = 0; k < n; k++) {
-              addSym(kind, x, y, sIdx++, roomW, roomH);
-            }
-          };
-          pushMany("light_ceiling", rm.counts.lights);
-          pushMany("switch_1way", rm.counts.switches);
-          pushMany("switch_2way", rm.counts.switches_2way);
-          pushMany("switch_double", rm.counts.switches_double);
-          pushMany("socket_single", rm.counts.sockets + rm.counts.sockets_waterproof);
-          pushMany("socket_double", rm.counts.sockets_heavy);
-          pushMany("cooker", rm.counts.cooker);
-          pushMany("heater", rm.counts.heater);
-          pushMany("ac", rm.counts.ac);
-          pushMany("washer", rm.counts.washer);
+        // Reuse the existing scan mapping without inventing room geometry or symbol positions.
+        const curr = cfgRef.current;
+        onChangeRef.current({
+          ...curr,
+          yde: { ...curr.yde, katagrafi: floorplanToKatagrafi(res.result) },
         });
-
-        setHistoryBoth(pushPlanHistory(historyRef.current, cfgRef.current.plan));
-        applyPlanUpdate({ rooms: nextRooms, symbols: nextSymbols });
-        toast.success(
-          `Αναγνωρίστηκαν ${nextRooms.length} χώροι και ${nextSymbols.length} σύμβολα από την κάτοψη.`,
-        );
+        toast.success(`Αναγνωρίστηκαν ${res.result.rooms.length} χώροι και ενημερώθηκε η Καταγραφή ΕΗΕ.`);
       } catch {
         toast.error("Σφάλμα κατά την ανάλυση της κάτοψης με AI.");
       } finally {
@@ -690,7 +622,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
         if (aiInputRef.current) aiInputRef.current.value = "";
       }
     },
-    [applyPlanUpdate, setHistoryBoth],
+    [],
   );
 
   const usedLegendKinds = useMemo(() => {
@@ -699,9 +631,12 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
     }
     const used = PLAN_SYMBOL_KINDS.filter((k) => (counts.get(k) ?? 0) > 0);
-    const list = used.length > 0 ? used.slice(0, 6) : PLAN_SYMBOL_KINDS.slice(0, 6);
+    const list = used;
     return list.map((kind) => ({ kind, count: counts.get(kind) ?? 0 }));
   }, [symbols]);
+  const legendHeight = 36 + Math.max(2, Math.ceil(usedLegendKinds.length / 3)) * 34;
+  const titleY = 535 + legendHeight + 10;
+  const canvasHeight = titleY + 115;
 
   const commitPlan = useCallback(
     (nextPlan: PlanData, coalesceKey?: string) => {
@@ -1719,7 +1654,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
               <svg
                 ref={svgRef}
                 xmlns="http://www.w3.org/2000/svg"
-                viewBox={`0 0 ${CANVAS_W} ${CANVAS_H}`}
+                viewBox={`0 0 ${CANVAS_W} ${canvasHeight}`}
                 fontFamily="Arial"
                 onClick={handleCanvasClick}
                 onPointerMove={handlePointerMove}
@@ -1885,58 +1820,13 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                   </g>
                 )}
 
-                {/* ΥΠΟΜΝΗΜΑ Συμβόλων IEC 60617 / ΥΔΕ */}
-                <g aria-label="Υπόμνημα συμβόλων">
-                  <rect
-                    x="935"
-                    y="20"
-                    width="235"
-                    height="505"
-                    fill="#ffffff"
-                    stroke="#0f172a"
-                    strokeWidth="1.8"
-                  />
-                  <line x1="935" y1="52" x2="1170" y2="52" stroke="#0f172a" strokeWidth="1.6" />
-                  <text
-                    x="1052.5"
-                    y="41"
-                    textAnchor="middle"
-                    fontSize="14"
-                    fontWeight="bold"
-                    fontFamily="Arial"
-                    fill="#0f172a"
-                  >
-                    ΥΠΟΜΝΗΜΑ
-                  </text>
-                  {PLAN_SYMBOL_KINDS.map((kind, i) => {
-                    const rowY = 74 + i * 32;
-                    return (
-                      <g key={kind}>
-                        <g transform={`translate(966, ${rowY}) scale(0.8)`}>
-                          <PlanSymbolGlyph kind={kind} />
-                        </g>
-                        <text
-                          x="996"
-                          y={rowY + 3.5}
-                          fontSize="9.5"
-                          fontWeight="bold"
-                          fontFamily="Arial"
-                          fill="#0f172a"
-                        >
-                          {LEGEND_LABELS[kind]}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </g>
-
                 {/* Κάτω Υπόμνημα Χρησιμοποιούμενων Συμβόλων IEC 60617 (πλέγμα 2x3) */}
                 <g aria-label="Υπόμνημα χρησιμοποιούμενων συμβόλων IEC 60617">
                   <rect
                     x="20"
                     y="535"
                     width="1150"
-                    height="100"
+                    height={legendHeight}
                     fill="#ffffff"
                     stroke="#0f172a"
                     strokeWidth="1.4"
@@ -1979,7 +1869,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 </g>
 
                 {/* Καρτούλα Τίτλου CAD (ίδια δομή με Μονογραμμικό) */}
-                <g aria-label="Καρτούλα τίτλου CAD">
+                <g aria-label="Καρτούλα τίτλου CAD" transform={`translate(0 ${titleY - 645})`}>
                   <rect
                     x="20"
                     y="645"
@@ -2007,7 +1897,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                     <tspan fontWeight="bold">Έργο:</tspan> {cfg.project || "—"}
                   </text>
                   <text x="494" y="697" fontSize="11" fontFamily="Arial" fill="#0f172a">
-                    <tspan fontWeight="bold">Ιδιοκτήτης:</tspan> {cfg.yde.ownerName || "—"}
+                    <tspan fontWeight="bold">Ιδιοκτήτης:</tspan> {cfg.yde.owner || "—"}
                   </text>
                   <text x="34" y="732" fontSize="11" fontFamily="Arial" fill="#0f172a">
                     <tspan fontWeight="bold">Μελετητής:</tspan>{" "}
@@ -2015,7 +1905,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                   </text>
                   <text x="494" y="732" fontSize="11" fontFamily="Arial" fill="#0f172a">
                     <tspan fontWeight="bold">Ημερομηνία:</tspan>{" "}
-                    {cfg.date || new Date().toLocaleDateString("el-GR")}
+                    {cfg.date || "—"}
                   </text>
                   <text
                     x="1055"

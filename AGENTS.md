@@ -31,6 +31,7 @@ use the editor.
 
 ## Project rules
 - Floorplan Gemini requests dynamically import the client transport inside createClientOnlyFn, keeping the SSR import graph free of browser-only code.
+- Floorplan toolbar AI imports reuse floorplanToKatagrafi without inventing room geometry or symbol positions, preserving the existing recognition model and manual drawing.
 - Installer stamp uploads are stored as embedded PNG data via storage.ts and read after hydration by the active diagram; this preserves standalone SVG portability without server storage.
 - The diagram (src/components/panel) is plain SVG with inline presentation attributes and Arial, never Tailwind classes or CSS variables: the exported .svg must open standalone in CAD/Illustrator.
 - Panel options, defaults and design checks live in src/lib/panel.ts with tests in src/lib/panel.test.ts; UI components only render them.
