@@ -26,6 +26,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PinchPanViewport } from "@/components/panel/PinchPanViewport";
 import { downloadSvg } from "@/lib/export-svg";
 import { fileSlug } from "@/lib/csv";
 import { floorplanToKatagrafi, scanFloorplan } from "@/lib/scan-floorplan";
@@ -914,6 +915,14 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     }
   };
 
+  const cancelActiveDrag = useCallback(() => {
+    if (dragRef.current) {
+      dragRef.current = null;
+      setDraggingId(null);
+    }
+    suppressNextCanvasClickRef.current = true;
+  }, []);
+
   // Προσθήκη νέου δωματίου με διαστάσεις
   const addRoom = () => {
     const newRm: PlanRoom = {
@@ -1651,6 +1660,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
             </div>
 
             <div className="mx-auto w-full max-w-[1220px] bg-white p-3 shadow-sheet print:shadow-none">
+              <PinchPanViewport onTwoFingerStart={cancelActiveDrag}>
               <svg
                 ref={svgRef}
                 xmlns="http://www.w3.org/2000/svg"
@@ -1958,6 +1968,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                   ) : null}
                 </g>
               </svg>
+              </PinchPanViewport>
             </div>
           </div>
         </div>

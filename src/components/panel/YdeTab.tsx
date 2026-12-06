@@ -46,6 +46,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Diagram } from "@/components/panel/Diagram";
 import { FloorPlanTab } from "@/components/panel/FloorPlanTab";
+import { PinchPanViewport } from "@/components/panel/PinchPanViewport";
 import { KatagrafiDocument } from "@/components/yde/KatagrafiDocument";
 import { ProtocolDocument } from "@/components/yde/ProtocolDocument";
 import { YdeDeclarationDocument } from "@/components/yde/YdeFolderDocuments";
@@ -1105,6 +1106,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
         </Button>
       </div>
       <div className="protocol-bundle space-y-6 print:space-y-0">
+        <PinchPanViewport allowOneFingerPanWhenZoomed={false}>
         {folderPreview === "protocol" && (
           <ProtocolDocument
             doc={protocolDoc}
@@ -1133,6 +1135,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
             <FloorPlanTab cfg={cfg} onChange={onChange} />
           </div>
         )}
+        </PinchPanViewport>
       </div>
     </div>
   ) : (

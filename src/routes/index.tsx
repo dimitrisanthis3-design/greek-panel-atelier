@@ -22,6 +22,7 @@ import { ElectricianProfileDialog } from "@/components/panel/ElectricianProfileD
 import { FloorPlanTab } from "@/components/panel/FloorPlanTab";
 import { PanelForm } from "@/components/panel/PanelForm";
 import { PanelListPrint } from "@/components/panel/PanelListPrint";
+import { PinchPanViewport } from "@/components/panel/PinchPanViewport";
 import { ProjectBar } from "@/components/panel/ProjectBar";
 import { ScanDialog } from "@/components/panel/ScanDialog";
 import { YdeTab, type YdeView } from "@/components/panel/YdeTab";
@@ -378,7 +379,9 @@ function Index() {
                 zoom === "fit" ? "w-full max-w-[1500px]" : "w-max",
               )}
             >
-              <Diagram ref={svgRef} cfg={cfg} scale={zoom} includeLoadTable={includeLoadTable} />
+              <PinchPanViewport allowOneFingerPanWhenZoomed>
+                <Diagram ref={svgRef} cfg={cfg} scale={zoom} includeLoadTable={includeLoadTable} />
+              </PinchPanViewport>
             </div>
           </div>
         </div>
