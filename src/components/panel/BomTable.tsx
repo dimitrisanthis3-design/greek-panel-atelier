@@ -1,9 +1,19 @@
-import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Download, Plus, Trash2, Upload } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { type BomLine, type Totals, railModules } from "@/lib/hager";
 import type { CustomItem, PanelConfig } from "@/lib/panel";
+import {
+  customItemKey,
+  exportPriceCatalog,
+  loadCustomCatalog,
+  parsePriceCatalog,
+  saveCustomCatalog,
+  savePrices,
+  type SavedCustomItem,
+  upsertCustomCatalogItem,
+} from "@/lib/storage";
 import { cn } from "@/lib/utils";
 
 const eur = new Intl.NumberFormat("el-GR", { style: "currency", currency: "EUR" });
@@ -71,13 +81,92 @@ interface Props {
 }
 
 export function BomTable({ cfg, lines, prices, totals, onPrice, onChange, newId }: Props) {
+  const [savedCustomItems, setSavedCustomItems] = useState<SavedCustomItem[]>([]);
+  const [catalogMessage, setCatalogMessage] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setSavedCustomItems(loadCustomCatalog());
+  }, []);
+
+  const savedPriceCount = useMemo(
+    () => Object.values(prices).filter((v) => Number.isFinite(v) && v > 0).length,
+    [prices],
+  );
+
+  const commitPrice = (code: string, price: number) => {
+    const key = code.trim();
+    if (!key) return;
+    savePrices({ ...prices, [key]: price });
+    onPrice(key, price);
+  };
+
   const modules = railModules(lines);
   const withSpare = Math.ceil((modules * 1.2) / 12) * 12;
-  const updateCustom = (id: string, patch: Partial<CustomItem>) =>
+  const updateCustom = (id: string, patch: Partial<CustomItem>) => {
+    const currentItem = cfg.customItems.find((c) => c.id === id);
+    const merged = currentItem ? { ...currentItem, ...patch } : null;
+    if (merged) {
+      const key = customItemKey(merged.code, merged.description);
+      const savedPrice = key ? prices[key] : undefined;
+      if (
+        patch.unitPrice === undefined &&
+        merged.unitPrice === 0 &&
+        savedPrice !== undefined &&
+        savedPrice > 0
+      ) {
+        merged.unitPrice = savedPrice;
+      }
+      if (key && merged.unitPrice > 0) {
+        if (prices[key] !== merged.unitPrice) commitPrice(key, merged.unitPrice);
+        setSavedCustomItems(
+          upsertCustomCatalogItem({
+            code: merged.code,
+            description: merged.description,
+            unitPrice: merged.unitPrice,
+          }),
+        );
+      }
+    }
     onChange({
       ...cfg,
-      customItems: cfg.customItems.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      customItems: cfg.customItems.map((c) => (c.id === id && merged ? merged : c)),
     });
+  };
+
+  const handleExportCatalog = () => {
+    const content = exportPriceCatalog(prices, savedCustomItems);
+    const blob = new Blob([content], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "timokatalogos-ylikon.json";
+    a.click();
+    URL.revokeObjectURL(url);
+    setCatalogMessage("Ο τιμοκατάλογος εξήχθη σε αρχείο .json.");
+  };
+
+  const handleImportCatalog = async (file: File | undefined) => {
+    if (!file) return;
+    const parsed = parsePriceCatalog(await file.text());
+    if (!parsed) {
+      setCatalogMessage("Μη έγκυρο αρχείο τιμοκαταλόγου (.json).");
+      return;
+    }
+    const mergedPrices = { ...prices, ...parsed.prices };
+    savePrices(mergedPrices);
+    for (const [code, price] of Object.entries(parsed.prices)) {
+      onPrice(code, price);
+    }
+    if (parsed.customItems.length > 0) {
+      const mergedCustom = [...savedCustomItems, ...parsed.customItems];
+      saveCustomCatalog(mergedCustom);
+      setSavedCustomItems(loadCustomCatalog());
+    }
+    const importedCount = Object.values(parsed.prices).filter((v) => v > 0).length;
+    setCatalogMessage(`Εισήχθησαν ${importedCount} τιμές στον τιμοκατάλογο.`);
+  };
+
   let n = 0;
 
   return (
@@ -99,6 +188,42 @@ export function BomTable({ cfg, lines, prices, totals, onPrice, onChange, newId 
           </span>
           <span>Πίνακας με 20% εφεδρεία</span>
           <span className="font-mono font-semibold text-foreground">≥ {withSpare} θέσεις</span>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/40 px-5 py-2.5 print:hidden">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-medium text-foreground">
+            Τιμοκατάλογος: {savedPriceCount} αποθηκευμένες τιμές
+          </span>
+          {catalogMessage && (
+            <span className="text-muted-foreground">· {catalogMessage}</span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={handleExportCatalog}>
+            <Download className="h-3.5 w-3.5" />
+            Εξαγωγή Τιμοκαταλόγου (.json)
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => importInputRef.current?.click()}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            Εισαγωγή Τιμοκαταλόγου
+          </Button>
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              void handleImportCatalog(file);
+              e.target.value = "";
+            }}
+          />
         </div>
       </div>
 
@@ -132,7 +257,7 @@ export function BomTable({ cfg, lines, prices, totals, onPrice, onChange, newId 
                     <NumberInput
                       label={`Τιμή ${l.code}`}
                       value={price}
-                      onCommit={(p) => onPrice(l.code, p)}
+                      onCommit={(p) => commitPrice(l.code, p)}
                     />
                   </td>
                   <td className="px-3 py-1.5 text-right font-mono tabular-nums">
@@ -206,23 +331,62 @@ export function BomTable({ cfg, lines, prices, totals, onPrice, onChange, newId 
       </div>
 
       <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
-        <Button
-          variant="outline"
-          size="sm"
-          className="border-dashed print:hidden"
-          onClick={() =>
-            onChange({
-              ...cfg,
-              customItems: [
-                ...cfg.customItems,
-                { id: newId(), code: "", description: "", qty: 1, unitPrice: 0 },
-              ],
-            })
-          }
-        >
-          <Plus />
-          Προσθήκη υλικού (κουτί, καλώδια, εργασία…)
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <Button
+            variant="outline"
+            size="sm"
+            className="border-dashed"
+            onClick={() =>
+              onChange({
+                ...cfg,
+                customItems: [
+                  ...cfg.customItems,
+                  { id: newId(), code: "", description: "", qty: 1, unitPrice: 0 },
+                ],
+              })
+            }
+          >
+            <Plus />
+            Προσθήκη υλικού (κουτί, καλώδια, εργασία…)
+          </Button>
+          <select
+            aria-label="Επιλογή από Αποθηκευμένα Υλικά / Εργασίες"
+            defaultValue=""
+            disabled={savedCustomItems.length === 0}
+            onChange={(e) => {
+              const chosen = savedCustomItems.find((item) => item.key === e.target.value);
+              if (chosen) {
+                onChange({
+                  ...cfg,
+                  customItems: [
+                    ...cfg.customItems,
+                    {
+                      id: newId(),
+                      code: chosen.code,
+                      description: chosen.description,
+                      qty: 1,
+                      unitPrice: chosen.unitPrice,
+                    },
+                  ],
+                });
+              }
+              e.target.value = "";
+            }}
+            className="h-8 max-w-xs rounded-md border border-input bg-background px-2.5 text-xs text-foreground disabled:opacity-50"
+          >
+            <option value="">
+              {savedCustomItems.length > 0
+                ? "Επιλογή από Αποθηκευμένα Υλικά / Εργασίες"
+                : "Επιλογή από Αποθηκευμένα Υλικά / Εργασίες (κενό)"}
+            </option>
+            {savedCustomItems.map((item) => (
+              <option key={item.key} value={item.key}>
+                {item.code ? `${item.code} · ` : ""}
+                {item.description || item.code} ({eur.format(item.unitPrice)})
+              </option>
+            ))}
+          </select>
+        </div>
         <dl className="ml-auto grid min-w-64 grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">Καθαρό σύνολο</dt>
           <dd className="text-right font-mono tabular-nums">{eur.format(totals.net)}</dd>

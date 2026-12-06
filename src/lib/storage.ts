@@ -6,8 +6,17 @@ import { normalizeInstaller, type Installer } from "./yde";
 const CURRENT = "msy:current";
 const PROJECTS = "msy:projects";
 const PRICES = "msy:prices";
+const CUSTOM_CATALOG = "msy:custom-catalog";
 const PROTOCOL_SEQUENCE = "msy:protocol-sequence";
 export const FILE_FORMAT = "sxediastis-monogrammikou";
+export const PRICE_CATALOG_FORMAT = "sxediastis-monogrammikou-prices";
+
+export interface SavedCustomItem {
+  key: string;
+  code: string;
+  description: string;
+  unitPrice: number;
+}
 
 export interface SavedProject {
   id: string;
@@ -53,6 +62,96 @@ export function loadPrices(): Record<string, number> {
 }
 export function savePrices(p: Record<string, number>): boolean {
   return write(PRICES, p);
+}
+
+export function customItemKey(code: string, description: string): string {
+  const c = code.trim();
+  if (c) return c;
+  const d = description.trim();
+  return d ? `custom:${d.toLocaleLowerCase("el")}` : "";
+}
+
+export function parseCustomCatalog(raw: unknown): SavedCustomItem[] {
+  if (!Array.isArray(raw)) return [];
+  const byKey = new Map<string, SavedCustomItem>();
+  for (const item of raw) {
+    if (typeof item !== "object" || item === null) continue;
+    const r = item as Record<string, unknown>;
+    const code = typeof r["code"] === "string" ? r["code"].trim() : "";
+    const description = typeof r["description"] === "string" ? r["description"].trim() : "";
+    const unitPrice = typeof r["unitPrice"] === "number" ? r["unitPrice"] : NaN;
+    const key = customItemKey(code, description);
+    if (!key || !Number.isFinite(unitPrice) || unitPrice < 0) continue;
+    byKey.set(key, { key, code, description, unitPrice });
+  }
+  return [...byKey.values()].sort((a, b) =>
+    (a.description || a.code).localeCompare(b.description || b.code, "el"),
+  );
+}
+
+export function loadCustomCatalog(): SavedCustomItem[] {
+  return parseCustomCatalog(read(CUSTOM_CATALOG));
+}
+
+export function saveCustomCatalog(items: SavedCustomItem[]): boolean {
+  return write(CUSTOM_CATALOG, parseCustomCatalog(items));
+}
+
+export function upsertCustomCatalogItem(item: {
+  code: string;
+  description: string;
+  unitPrice: number;
+}): SavedCustomItem[] {
+  const code = item.code.trim();
+  const description = item.description.trim();
+  const key = customItemKey(code, description);
+  const current = loadCustomCatalog();
+  if (!key || !Number.isFinite(item.unitPrice) || item.unitPrice < 0) return current;
+  const next = parseCustomCatalog([
+    ...current.filter((x) => x.key !== key),
+    { key, code, description, unitPrice: item.unitPrice },
+  ]);
+  saveCustomCatalog(next);
+  return next;
+}
+
+export function exportPriceCatalog(
+  prices: Record<string, number>,
+  customItems: SavedCustomItem[],
+): string {
+  return JSON.stringify(
+    {
+      format: PRICE_CATALOG_FORMAT,
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      prices: parsePrices(prices),
+      customItems: parseCustomCatalog(customItems),
+    },
+    null,
+    2,
+  );
+}
+
+export function parsePriceCatalog(
+  text: string,
+): { prices: Record<string, number>; customItems: SavedCustomItem[] } | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r["format"] === PRICE_CATALOG_FORMAT || r["format"] === FILE_FORMAT) {
+    return {
+      prices: parsePrices(r["prices"]),
+      customItems: parseCustomCatalog(r["customItems"]),
+    };
+  }
+  const bare = parsePrices(r);
+  if (Object.keys(bare).length === 0) return null;
+  return { prices: bare, customItems: [] };
 }
 
 export function listProjects(): SavedProject[] {
