@@ -1,4 +1,5 @@
 import {
+  Copy,
   FileDown,
   FileUp,
   FolderOpen,
@@ -87,6 +88,46 @@ export function ProjectBar({ cfg, prices, onLoad, onImportPrices }: Props) {
     toast.success(`Το έργο «${name.trim()}» αποθηκεύτηκε.`);
   };
 
+  const cloneProject = (source: PanelConfig) => {
+    const currentProjects = listProjects();
+    const sourceTitle = source.project || source.panelName || "Έργο";
+    const baseTitle = sourceTitle.replace(/\s*\(Αντίγραφο(?:\s+\d+)?\)\s*$/, "");
+    let copyNumber = 1;
+    let cloneTitle = `${baseTitle} (Αντίγραφο)`;
+    while (
+      currentProjects.some(
+        (project) => project.name.trim().toLocaleLowerCase("el") === cloneTitle.toLocaleLowerCase("el"),
+      )
+    ) {
+      copyNumber += 1;
+      cloneTitle = `${baseTitle} (Αντίγραφο ${copyNumber})`;
+    }
+
+    const cloned = startNumberedProject({
+      ...source,
+      project: cloneTitle,
+      yde: {
+        ...source.yde,
+        owner: "",
+        supplyNo: "",
+        address: "",
+        city: "",
+        postalCode: "",
+        protocolNo: "",
+        protocolNoAuto: true,
+      },
+    });
+    const saved = saveProject(cloneTitle, cloned);
+    if (!saved) {
+      toast.error("Δεν ήταν δυνατή η αποθήκευση του αντιγράφου. Ο χώρος αποθήκευσης μπορεί να είναι γεμάτος.");
+      return;
+    }
+    setProjects(saved);
+    onLoad(cloned);
+    setLoadOpen(false);
+    toast.success(`Δημιουργήθηκε το «${cloneTitle}» με νέο αριθμό πρωτοκόλλου.`);
+  };
+
   return (
     <div className="flex items-center gap-1.5">
       <Button
@@ -109,6 +150,16 @@ export function ProjectBar({ cfg, prices, onLoad, onImportPrices }: Props) {
       >
         <Save />
         <span className="hidden sm:inline">Αποθήκευση Έργου</span>
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+        onClick={() => cloneProject(cfg)}
+        title="Αντιγραφή του τρέχοντος έργου με νέο πρωτόκολλο και καθαρά στοιχεία πελάτη"
+      >
+        <Copy />
+        <span className="hidden sm:inline">Αντιγραφή Έργου</span>
       </Button>
       <Button
         size="sm"
@@ -257,6 +308,16 @@ export function ProjectBar({ cfg, prices, onLoad, onImportPrices }: Props) {
                       }}
                     >
                       Φόρτωση
+                    </Button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-8 w-8"
+                      aria-label={`Αντιγραφή Έργου ${p.name}`}
+                      title="Αντιγραφή Έργου"
+                      onClick={() => cloneProject(p.config)}
+                    >
+                      <Copy />
                     </Button>
                     <Button
                       size="icon"

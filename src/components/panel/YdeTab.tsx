@@ -4,6 +4,8 @@
 // Prefills acceptable typical values: Riso > 100 MΩ, RCD < 30 ms, visual checks "Ναι".
 
 import {
+  AlertTriangle,
+  ArrowRight,
   Building2,
   Check,
   CheckCircle2,
@@ -74,6 +76,7 @@ import {
   installationUseInfo,
   matchInstallationUse,
   nextCheckDate,
+  parseMeasure,
   searchInstallationUses,
   type InstallationUseOption,
   type CheckKind,
@@ -156,13 +159,63 @@ function InfoBanner({ children }: { children: React.ReactNode }) {
   );
 }
 
+// Το ΑΦΜ πελάτη συνοδεύει το μοναδικό πρωτόκολλο, χωρίς αλλαγή στο 1:1 έντυπο ή στο μοντέλο ΥΔΕ.
+const OWNER_AFM_STORAGE_PREFIX = "msy:owner-afm:";
+
+function ownerAfmStorageKey(protocolNo: string): string {
+  const stableProtocolId = /^(\d{4}-\d{4}-\d{3,})/.exec(protocolNo)?.[1] ?? protocolNo;
+  return `${OWNER_AFM_STORAGE_PREFIX}${stableProtocolId}`;
+}
+
+function loadOwnerAfm(protocolNo: string): string {
+  if (!protocolNo || typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(ownerAfmStorageKey(protocolNo)) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function submissionText(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLocaleLowerCase("el-GR");
+}
+
+type SubmissionTarget = "install" | "panel" | "measure" | "profile";
+interface SubmissionIssue {
+  id: string;
+  message: string;
+  target: SubmissionTarget;
+  targetLabel: string;
+  severity: "error" | "warning";
+}
+
 export function YdeTab({ cfg, onChange, installer, view }: Props) {
   const [printBundleMode, setPrintBundleMode] = useState(false);
   const [pendingPrint, setPendingPrint] = useState(false);
   const [folderPreview, setFolderPreview] = useState<FolderDoc | null>(null);
   const [includeYdeDeclaration, setIncludeYdeDeclaration] = useState(false);
+  const [ownerAfm, setOwnerAfm] = useState("");
   const [installationUseOpen, setInstallationUseOpen] = useState(false);
   const [installationUseQuery, setInstallationUseQuery] = useState("");
+
+  useEffect(() => {
+    setOwnerAfm(loadOwnerAfm(cfg.yde.protocolNo));
+  }, [cfg.yde.protocolNo]);
+
+  const updateOwnerAfm = (value: string) => {
+    setOwnerAfm(value);
+    if (!cfg.yde.protocolNo) return;
+    try {
+      const key = ownerAfmStorageKey(cfg.yde.protocolNo);
+      if (value.trim()) window.localStorage.setItem(key, value);
+      else window.localStorage.removeItem(key);
+    } catch {
+      // Η τιμή παραμένει διαθέσιμη στην τρέχουσα φόρμα και αν ο χώρος αποθήκευσης είναι κλειστός.
+    }
+  };
 
   useEffect(() => {
     if (!printBundleMode) return;
@@ -388,6 +441,16 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
               placeholder="Ονοματεπώνυμο"
               onChange={(e) => setYde({ owner: e.target.value })}
               className="bg-card"
+            />
+          </Field>
+          <Field label="ΑΦΜ Ιδιοκτήτη" htmlFor="ownerAfm">
+            <Input
+              id="ownerAfm"
+              inputMode="numeric"
+              autoComplete="off"
+              value={ownerAfm}
+              onChange={(e) => updateOwnerAfm(e.target.value)}
+              className="bg-card font-mono text-[13px]"
             />
           </Field>
           <Field label="Ιδιότητα">
@@ -1094,6 +1157,125 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
     return `mailto:?subject=${subject}&body=${body}`;
   }, [cfg.yde.supplyNo, govGrText]);
 
+  const submissionIssues: SubmissionIssue[] = [];
+  if (!cfg.yde.owner.trim()) {
+    submissionIssues.push({
+      id: "owner",
+      message: "Λείπει το ονοματεπώνυμο του ιδιοκτήτη.",
+      target: "install",
+      targetLabel: "Βήμα 01",
+      severity: "warning",
+    });
+  }
+  if (!ownerAfm.trim()) {
+    submissionIssues.push({
+      id: "owner-afm",
+      message: "Λείπει το ΑΦΜ του ιδιοκτήτη.",
+      target: "install",
+      targetLabel: "Βήμα 01",
+      severity: "warning",
+    });
+  }
+  if (!/^\d{11}$/.test(cfg.yde.supplyNo.replace(/\s/g, ""))) {
+    submissionIssues.push({
+      id: "supply-no",
+      message: "Ο αριθμός παροχής ΔΕΔΔΗΕ πρέπει να έχει ακριβώς 11 ψηφία.",
+      target: "install",
+      targetLabel: "Βήμα 01",
+      severity: "warning",
+    });
+  }
+  if (!cfg.yde.address.trim()) {
+    submissionIssues.push({
+      id: "address",
+      message: "Λείπει η διεύθυνση της εγκατάστασης.",
+      target: "install",
+      targetLabel: "Βήμα 01",
+      severity: "warning",
+    });
+  }
+  if (!installer.licenseNo.trim() || !installer.announcementNo.trim()) {
+    submissionIssues.push({
+      id: "installer-license",
+      message: "Συμπληρώστε τον αριθμό άδειας και τη βεβαίωση αναγγελίας του ηλεκτρολόγου.",
+      target: "profile",
+      targetLabel: "Προφίλ Ηλεκτρολόγου",
+      severity: "warning",
+    });
+  }
+  if (!installer.stampImage) {
+    submissionIssues.push({
+      id: "installer-stamp",
+      message: "Λείπει η ψηφιακή σφραγίδα του ηλεκτρολόγου.",
+      target: "profile",
+      targetLabel: "Προφίλ Ηλεκτρολόγου",
+      severity: "warning",
+    });
+  }
+
+  const residenceUse = matchInstallationUse(cfg.yde.installCategory);
+  const isResidence = Boolean(
+    residenceUse &&
+      [residenceUse.label, ...residenceUse.keywords].some((value) =>
+        /κατοικ|διαμερισμα|μονοκατοικ|σπιτι|κοινοχρηστ/.test(submissionText(value)),
+      ),
+  );
+  const hasSocketOrLightingCircuit = cfg.circuits.some((circuit) =>
+    /φωτ|πριζ|ρευματοδοτ|σουκο/.test(submissionText(circuit.description)),
+  );
+  if (isResidence && hasSocketOrLightingCircuit && !cfg.rcdEnabled) {
+    submissionIssues.push({
+      id: "rcd",
+      message: "Λείπει ΔΔΡ 30mA (RCD) για τα κυκλώματα πριζών / φωτισμού της κατοικίας.",
+      target: "panel",
+      targetLabel: "Βήμα 02",
+      severity: "error",
+    });
+  }
+  if (parseMeasure(cfg.yde.earthOhms) === null) {
+    submissionIssues.push({
+      id: "earth",
+      message: "Λείπει η μετρημένη αντίσταση γείωσης RA (Ω).",
+      target: "install",
+      targetLabel: "Βήμα 01",
+      severity: "error",
+    });
+  }
+  const lowRisoCircuits = cfg.circuits.flatMap((circuit, index) => {
+    const test = cfg.yde.tests[circuit.id];
+    if (!test) return [];
+    const values = [parseMeasure(test.riso), parseMeasure(test.risoLoad)];
+    return values.some((value) => value !== null && value < 1) ? [circuitCode(index)] : [];
+  });
+  if (lowRisoCircuits.length > 0) {
+    submissionIssues.push({
+      id: "riso",
+      message: `Μέτρηση μόνωσης Riso κάτω από 1 MΩ: ${lowRisoCircuits.join(", ")}.`,
+      target: "measure",
+      targetLabel: "Βήμα 04",
+      severity: "error",
+    });
+  }
+
+  const goToSubmissionTarget = (target: SubmissionTarget) => {
+    if (target === "profile") {
+      const profileButton = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+        (button) => button.title.startsWith("Στοιχεία ηλεκτρολόγου"),
+      );
+      profileButton?.click();
+      return;
+    }
+    const stepTitles: Record<Exclude<SubmissionTarget, "profile">, string> = {
+      install: "01 · Στοιχεία Εγκατάστασης",
+      panel: "02 · Πίνακας & Μονογραμμικό",
+      measure: "04 · Μετρήσεις & Έλεγχοι",
+    };
+    const stepButton = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('nav[aria-label="Ροή εργασίας"] button'),
+    ).find((button) => button.title === stepTitles[target]);
+    stepButton?.click();
+  };
+
   const folderDocView = folderPreview ? (
     <div className="mx-auto max-w-[210mm] space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
@@ -1144,6 +1326,70 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
         Ενιαίος φάκελος ΥΔΕ — προβολή και εκτύπωση κάθε εντύπου, συνολικό PDF ή εξαγωγή σε Word
         (.docx).
       </InfoBanner>
+
+      <section
+        aria-label="Έλεγχος Πριν την Υποβολή στον ΔΕΔΔΗΕ"
+        className={cn(
+          "rounded-lg border bg-card p-5 shadow-xs print:hidden",
+          submissionIssues.length === 0 ? "border-electric/50" : "border-warning/60",
+        )}
+      >
+        <div className="flex items-start gap-3">
+          {submissionIssues.length === 0 ? (
+            <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-electric-ink" />
+          ) : (
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
+          )}
+          <div>
+            <h3 className="text-sm font-semibold tracking-tight">
+              Έλεγχος Πριν την Υποβολή στον ΔΕΔΔΗΕ
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Αυτόματος έλεγχος υποχρεωτικών στοιχείων, προστασίας και μετρήσεων.
+            </p>
+          </div>
+        </div>
+
+        {submissionIssues.length === 0 ? (
+          <div
+            role="status"
+            className="mt-4 flex items-center gap-2 rounded-md border border-electric/40 bg-electric-soft/50 px-3 py-2.5 text-sm font-semibold text-electric-ink"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            Έτοιμο για υποβολή στον ΔΕΔΔΗΕ
+          </div>
+        ) : (
+          <ul className="mt-4 space-y-2" aria-live="polite">
+            {submissionIssues.map((issue) => (
+              <li
+                key={issue.id}
+                className="flex flex-col gap-2 rounded-md border border-border bg-background px-3 py-2.5 sm:flex-row sm:items-center"
+              >
+                <AlertTriangle
+                  className={cn(
+                    "h-4 w-4 shrink-0",
+                    issue.severity === "error" ? "text-destructive" : "text-warning",
+                  )}
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 text-[13px]">{issue.message}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0 self-end sm:self-auto"
+                  onClick={() => goToSubmissionTarget(issue.target)}
+                  aria-label={`Μετάβαση: ${issue.message}`}
+                >
+                  Μετάβαση
+                  <span className="text-[10px] text-muted-foreground">· {issue.targetLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       <section className="rounded-lg border border-border bg-card p-5 shadow-xs">
         <h3 className="mb-4 text-sm font-semibold tracking-tight">Ενιαίος φάκελος</h3>
