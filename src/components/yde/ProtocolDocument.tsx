@@ -209,9 +209,43 @@ function EditableCellTextarea({
   );
 }
 
+/**
+ * Κείμενο με αυτόματη προσαρμογή μεγέθους γραμματοσειράς: μειώνει σταδιακά το μέγεθος ώστε το
+ * περιεχόμενο να μην ξεπερνά ποτέ το διαθέσιμο πλάτος του κελιού και να αναδιπλώνεται όμορφα.
+ */
+function FitText({
+  text,
+  baseSize,
+  minSize = 6.5,
+  className = "",
+}: {
+  text: string;
+  baseSize: number;
+  minSize?: number;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let size = baseSize;
+    el.style.fontSize = `${size}pt`;
+    // Μείωση μεγέθους έως ότου το περιεχόμενο χωράει οριζόντια στο κελί.
+    while (size > minSize && el.scrollWidth > el.clientWidth + 1) {
+      size = Math.max(minSize, size - 0.25);
+      el.style.fontSize = `${size}pt`;
+    }
+  }, [text, baseSize, minSize]);
+  return (
+    <div ref={ref} className={`whitespace-normal break-words leading-tight ${className}`}>
+      {text}
+    </div>
+  );
+}
+
 function Page({ children, page }: { children: ReactNode; page: number }) {
   return (
-    <section className="protocol-page protokollo-sheet mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white p-[6mm] font-[Arial,Helvetica,sans-serif] text-[8pt] leading-tight text-[#000] shadow-sheet print:min-h-0 print:w-auto print:p-0 print:shadow-none">
+    <section className="protocol-page protokollo-sheet mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white p-[6mm] font-[Arial,Helvetica,sans-serif] text-[8.5pt] leading-tight text-[#000] shadow-sheet print:min-h-0 print:w-auto print:p-0 print:shadow-none">
       {page === 1 ? (
         <div className="mb-[2px] flex items-baseline justify-between gap-2 text-[#000]">
           <span className="flex-1 text-center text-[9.5pt] font-bold">
@@ -287,7 +321,7 @@ function VisualChecksTable({
           </tr>
         ))}
         <tr>
-          <Td colSpan={6} className="min-h-[7.5mm] py-[2px] text-[8pt]">
+          <Td colSpan={6} className="min-h-[11mm] py-[2px] text-[8.5pt]">
             <div className="flex items-start gap-1">
               <span className="whitespace-nowrap">Παρατηρήσεις:</span>
               <EditableCellTextarea
@@ -462,14 +496,14 @@ export function Stamp({
             <img
               src={image}
               alt="Ψηφιακή σφραγίδα εγκαταστάτη"
-              className="max-h-[16mm] max-w-[44mm] object-contain mix-blend-multiply"
+              className="max-h-[68px] max-w-[190px] object-contain mix-blend-multiply"
             />
           )}
           {signatureImage && (
             <img
               src={signatureImage}
               alt="Ψηφιακή υπογραφή εγκαταστάτη"
-              className="max-h-[14mm] max-w-[30mm] object-contain mix-blend-multiply"
+              className="max-h-[60px] max-w-[130px] object-contain mix-blend-multiply"
             />
           )}
         </div>
@@ -674,12 +708,19 @@ export function ProtocolDocument({
         {/* Πλαίσιο 1: Στοιχεία Πρωτοκόλλου, Ιδιοκτήτη, Παροχής, Εγκαταστάτη */}
         <table className={`${TABLE_CLS} table-fixed`}>
           <tbody>
-            <tr>
+            <tr className="h-[13mm]">
               <Td className="w-[33%] bg-[#f2f2f2] print:bg-[#f2f2f2]">
-                <div className="whitespace-nowrap text-[9.5pt] font-bold">
-                  Πρωτόκολλο ελέγχου Nο {doc.protocolNo.trim()}
-                </div>
-                <div className="text-[7.5pt] italic">με βάση την κείμενη νομοθεσία</div>
+                <FitText
+                  text={`Πρωτόκολλο ελέγχου Nο ${doc.protocolNo.trim()}`}
+                  baseSize={9.5}
+                  className="text-[9.5pt] font-bold"
+                />
+                <FitText
+                  text="με βάση την κείμενη νομοθεσία"
+                  baseSize={7.5}
+                  minSize={6}
+                  className="text-[7.5pt] italic"
+                />
               </Td>
               <Td className="w-[37%] text-center">
                 <div className="text-[8.5pt] font-bold">
@@ -957,7 +998,7 @@ export function ProtocolDocument({
         <table className={`${TABLE_CLS} table-fixed border-t-0 text-[7.5pt]`}>
           <tbody>
             <tr>
-              <Td className="min-h-[10mm] border-t-0 py-[2px]">
+              <Td className="min-h-[17mm] border-t-0 py-[2px]">
                 <b>Συστάσεις και υποδείξεις για αναβάθμιση του επιπέδου ασφάλειας της ΕΗΕ</b>{" "}
                 <i>( δεν αφορά σε μη συμμορφώσεις ):</i>{" "}
                 {doc.recommendations.trim() ? <span>{doc.recommendations}</span> : null}

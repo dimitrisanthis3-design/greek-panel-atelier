@@ -29,7 +29,12 @@ import { Label } from "@/components/ui/label";
 import { PinchPanViewport } from "@/components/panel/PinchPanViewport";
 import { downloadSvg } from "@/lib/export-svg";
 import { fileSlug } from "@/lib/csv";
-import { floorplanToKatagrafi, scanFloorplan } from "@/lib/scan-floorplan";
+import {
+  floorplanToKatagrafi,
+  scanFloorplan,
+  type FloorplanInput,
+} from "@/lib/scan-floorplan";
+import { importPlanFile, isPlanImportFile, planDataUrlToPngBase64 } from "@/lib/plan-import";
 import { loadInstaller } from "@/lib/storage";
 import { emptyInstaller, type Installer } from "@/lib/yde";
 import {
@@ -560,8 +565,10 @@ function PlanSymbolGlyph({
 export function FloorPlanTab({ cfg, onChange }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const aiInputRef = useRef<HTMLInputElement>(null);
+  const bgInputRef = useRef<HTMLInputElement>(null);
   const [subView, setSubView] = useState<"plan" | "calc">("plan");
   const [aiScanning, setAiScanning] = useState(false);
+  const [bgDragActive, setBgDragActive] = useState(false);
   const [installer, setInstaller] = useState<Installer>(() => emptyInstaller());
 
   useEffect(() => {
@@ -596,11 +603,53 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     onChangeRef.current(nextCfg);
   }, []);
 
+  // Κάθε εισαγόμενο αρχείο (εικόνα / PDF / DXF) ορίζεται ως ορατό υπόβαθρο στον καμβά (opacity 0.85).
+  const applyBackground = useCallback(async (file: File): Promise<string | null> => {
+    const res = await importPlanFile(file);
+    if (!res.ok) {
+      toast.error(res.error);
+      return null;
+    }
+    setBgImage(res.dataUrl);
+    setBgOpacity(0.85);
+    setBgScale(1);
+    setBgOffsetX(0);
+    setBgOffsetY(0);
+    setBgRotation(0);
+    setCalibStart(null);
+    return res.dataUrl;
+  }, []);
+
+  const applyDroppedFile = useCallback(
+    (file: File | null | undefined) => {
+      if (!file) return;
+      if (!isPlanImportFile(file)) {
+        toast.error("Μη υποστηριζόμενη μορφή αρχείου. Επιτρέπονται εικόνες, PDF και DXF.");
+        return;
+      }
+      void applyBackground(file);
+    },
+    [applyBackground],
+  );
+
   const handleAiFloorplanFile = useCallback(
     async (file: File) => {
       setAiScanning(true);
       try {
-        const res = await scanFloorplan(file);
+        // Το αρχείο γίνεται πάντα υπόβαθρο της κάτοψης· το AI σαρώνει την κάτοψη αυτή.
+        const dataUrl = await applyBackground(file);
+        if (!dataUrl) return;
+
+        // Το Gemini δέχεται PDF/JPG/PNG· τα άλλα formats (SVG, WEBP, BMP, DXF) rasterίζονται σε PNG.
+        const looksNative =
+          /\.pdf$/i.test(file.name) ||
+          /\.(jpe?g|png)$/i.test(file.name) ||
+          ["application/pdf", "image/jpeg", "image/png"].includes(file.type.toLowerCase());
+        const input: FloorplanInput = looksNative
+          ? file
+          : { mimeType: "image/png", base64: await planDataUrlToPngBase64(dataUrl) };
+
+        const res = await scanFloorplan(input);
         if (!res.ok) {
           toast.error(res.error);
           return;
@@ -623,7 +672,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
         if (aiInputRef.current) aiInputRef.current.value = "";
       }
     },
-    [],
+    [applyBackground],
   );
 
   const usedLegendKinds = useMemo(() => {
@@ -826,6 +875,31 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [subView, selectedSymbolId, handleUndo, handleRedo, rotateSymbolBy, removeSymbol]);
+
+  // Επικόλληση εικόνας/PDF/DXF από το πρόχειρο (Ctrl+V) ως υπόβαθρο κάτοψης.
+  useEffect(() => {
+    if (subView !== "plan") return;
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName ?? "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target?.isContentEditable) {
+        return;
+      }
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i += 1) {
+        const item = items[i];
+        if (!item || item.kind !== "file") continue;
+        const file = item.getAsFile();
+        if (!file) continue;
+        e.preventDefault();
+        applyDroppedFile(file);
+        return;
+      }
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [subView, applyDroppedFile]);
 
   /** Μετατρέπει συντεταγμένες οθόνης (clientX/Y) σε συντεταγμένες του viewBox (950x620). */
   const pointFromEvent = (clientX: number, clientY: number) => {
@@ -1096,9 +1170,9 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const handleBgUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => setBgImage(String(reader.result));
-    reader.readAsDataURL(file);
+    void applyBackground(file).finally(() => {
+      if (bgInputRef.current) bgInputRef.current.value = "";
+    });
   };
 
   const handleExportSvg = () => {
@@ -1199,7 +1273,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
             <input
               ref={aiInputRef}
               type="file"
-              accept="image/jpeg,image/png,application/pdf,.pdf"
+              accept="image/*,.pdf,.dxf"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
@@ -1292,8 +1366,14 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
               <span className="text-sm font-semibold">Υπόβαθρο Κάτοψης</span>
               <label className="flex cursor-pointer items-center justify-center gap-1.5 rounded border border-dashed border-input px-2 py-2 text-[11px] hover:bg-accent">
                 <ImagePlus className="h-3.5 w-3.5" />
-                Εισαγωγή εικόνας (σκαρίφημα / φωτογραφία)
-                <input type="file" accept="image/*" onChange={handleBgUpload} className="hidden" />
+                Εισαγωγή κάτοψης (εικόνα / PDF / DXF)
+                <input
+                  ref={bgInputRef}
+                  type="file"
+                  accept="image/*,.pdf,.dxf"
+                  onChange={handleBgUpload}
+                  className="hidden"
+                />
               </label>
               {bgImage && (
                 <div className="space-y-2">
@@ -1659,7 +1739,22 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
               )}
             </div>
 
-            <div className="mx-auto w-full max-w-[1220px] bg-white p-3 shadow-sheet print:shadow-none">
+            <div
+              className={cn(
+                "mx-auto w-full max-w-[1220px] bg-white p-3 shadow-sheet transition-colors print:shadow-none",
+                bgDragActive && "outline outline-2 outline-dashed outline-primary",
+              )}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setBgDragActive(true);
+              }}
+              onDragLeave={() => setBgDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setBgDragActive(false);
+                applyDroppedFile(e.dataTransfer?.files?.[0]);
+              }}
+            >
               <PinchPanViewport onTwoFingerStart={cancelActiveDrag}>
               <svg
                 ref={svgRef}

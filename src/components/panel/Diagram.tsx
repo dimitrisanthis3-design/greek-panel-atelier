@@ -104,41 +104,50 @@ function TitleBlock({
 }) {
   const tbW = 420;
   const tbX = width - 26 - tbW;
-  const tbY = ZY.title;
+  const tbY = ZY.title - 16;
   const tbH = ZY.height - 26 - tbY;
   const hasStamp = Boolean(installer.stampImage);
   const hasSignature = Boolean(installer.signatureImage);
   const hasAnyMark = hasStamp || hasSignature;
+  const installAddress = [cfg.yde.address, cfg.yde.city, cfg.yde.postalCode]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(", ");
+  const rows: readonly (readonly [string, string])[] = [
+    ["ΕΡΓΟ", cfg.project],
+    ["ΠΙΝΑΚΑΣ", cfg.panelName],
+    ["ΕΡΓΟΔΟΤΗΣ", cfg.yde.owner],
+    ["ΔΙΕΥΘΥΝΣΗ", installAddress],
+    ["ΑΡ. ΠΑΡΟΧΗΣ", cfg.yde.supplyNo],
+    ["ΜΕΛΕΤΗΤΗΣ", installer.name || cfg.designer],
+    ["ΗΜΕΡΟΜΗΝΙΑ", cfg.date],
+  ];
+  const rowH = tbH / rows.length;
 
   return (
     <g>
       <rect x={tbX} y={tbY} width={tbW} height={tbH} fill="#ffffff" stroke={INK} strokeWidth={1.2} />
       <line x1={tbX + 270} y1={tbY} x2={tbX + 270} y2={tbY + tbH} stroke={INK} strokeWidth={0.8} />
-      {[1, 2, 3].map((r) => (
-        <line
-          key={r}
-          x1={tbX}
-          y1={tbY + (tbH / 4) * r}
-          x2={tbX + 270}
-          y2={tbY + (tbH / 4) * r}
-          stroke={INK}
-          strokeWidth={0.5}
-        />
-      ))}
-      {(
-        [
-          ["ΕΡΓΟ", cfg.project],
-          ["ΠΙΝΑΚΑΣ", cfg.panelName],
-          ["ΜΕΛΕΤΗΤΗΣ", installer.name || cfg.designer],
-          ["ΗΜΕΡΟΜΗΝΙΑ", cfg.date],
-        ] as const
-      ).map(([k, v], r) => (
+      {rows.map(([k], r) =>
+        r > 0 ? (
+          <line
+            key={k}
+            x1={tbX}
+            y1={tbY + rowH * r}
+            x2={tbX + 270}
+            y2={tbY + rowH * r}
+            stroke={INK}
+            strokeWidth={0.5}
+          />
+        ) : null,
+      )}
+      {rows.map(([k, v], r) => (
         <g key={k}>
-          <Txt x={tbX + 5} y={tbY + (tbH / 4) * r + 12} size={6.5} fill={GREY} weight="bold">
+          <Txt x={tbX + 5} y={tbY + rowH * r + rowH / 2 + 3} size={5.5} fill={GREY} weight="bold">
             {k}
           </Txt>
-          <Txt x={tbX + 68} y={tbY + (tbH / 4) * r + 12} size={9.5}>
-            {clip(v || "—", 32)}
+          <Txt x={tbX + 74} y={tbY + rowH * r + rowH / 2 + 3} size={7.5}>
+            {clip(v || "—", 40)}
           </Txt>
         </g>
       ))}
@@ -151,20 +160,20 @@ function TitleBlock({
             <>
               <image
                 href={installer.stampImage}
-                x={tbX + 276}
-                y={tbY + 13}
-                width={66}
-                height={tbH - 26}
+                x={tbX + 274}
+                y={tbY + 14}
+                width={68}
+                height={tbH - 24}
                 preserveAspectRatio="xMidYMid meet"
               >
                 <title>Ψηφιακή σφραγίδα εγκαταστάτη</title>
               </image>
               <image
                 href={installer.signatureImage}
-                x={tbX + 348}
-                y={tbY + 13}
-                width={66}
-                height={tbH - 26}
+                x={tbX + 346}
+                y={tbY + 14}
+                width={68}
+                height={tbH - 24}
                 preserveAspectRatio="xMidYMid meet"
               >
                 <title>Ψηφιακή υπογραφή εγκαταστάτη</title>
@@ -173,10 +182,10 @@ function TitleBlock({
           ) : (
             <image
               href={installer.stampImage || installer.signatureImage}
-              x={tbX + 276}
-              y={tbY + 13}
-              width={138}
-              height={tbH - 26}
+              x={tbX + 274}
+              y={tbY + 14}
+              width={140}
+              height={tbH - 24}
               preserveAspectRatio="xMidYMid meet"
             >
               <title>Ψηφιακή σφραγίδα και υπογραφή εγκαταστάτη</title>
@@ -642,25 +651,72 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
 // ── Inline legend (single-page panels) ──────────────────────────────────────
 function InlineLegend({ cfg, y }: { cfg: PanelConfig; y: number }) {
   const usage = computeLegendUsage(cfg);
-  const items = legendItems(usage);
+  const items = legendItems(usage).slice(0, 6);
+  const cols = 3;
   const colW = 220;
-  const rowH = 38;
+  const titleH = 16;
+  const rowH = 33;
+  const rows = Math.max(1, Math.ceil(items.length / cols));
+  const boxW = cols * colW;
+  const boxH = titleH + rows * rowH;
   return (
     <g>
-      <Txt x={TABLE_LEFT} y={y + 10} size={9} weight="bold">
+      {/* Ενιαίο κλειστό πλαίσιο υπομνήματος (τεχνικός πίνακας CAD) */}
+      <rect
+        x={TABLE_LEFT}
+        y={y}
+        width={boxW}
+        height={boxH}
+        fill="#ffffff"
+        stroke={INK}
+        strokeWidth={1}
+      />
+      <line
+        x1={TABLE_LEFT}
+        y1={y + titleH}
+        x2={TABLE_LEFT + boxW}
+        y2={y + titleH}
+        stroke={INK}
+        strokeWidth={0.6}
+      />
+      <Txt x={TABLE_LEFT + 6} y={y + 11} size={8.5} weight="bold">
         ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ (IEC 60617)
       </Txt>
-      {items.slice(0, 6).map(([kind, label], k) => {
-        const col = k % 3;
-        const row = Math.floor(k / 3);
-        const ix = TABLE_LEFT + 12 + col * colW;
-        const iy = y + 20 + row * rowH;
+      {/* Κάθετες διαχωριστικές γραμμές πλέγματος */}
+      {Array.from({ length: cols - 1 }, (_, i) => (
+        <line
+          key={`legend-col-${i}`}
+          x1={TABLE_LEFT + (i + 1) * colW}
+          y1={y + titleH}
+          x2={TABLE_LEFT + (i + 1) * colW}
+          y2={y + boxH}
+          stroke={INK}
+          strokeWidth={0.5}
+        />
+      ))}
+      {/* Οριζόντιες διαχωριστικές γραμμές πλέγματος */}
+      {Array.from({ length: rows - 1 }, (_, i) => (
+        <line
+          key={`legend-row-${i}`}
+          x1={TABLE_LEFT}
+          y1={y + titleH + (i + 1) * rowH}
+          x2={TABLE_LEFT + boxW}
+          y2={y + titleH + (i + 1) * rowH}
+          stroke={INK}
+          strokeWidth={0.5}
+        />
+      ))}
+      {items.map(([kind, label], k) => {
+        const col = k % cols;
+        const row = Math.floor(k / cols);
+        const ix = TABLE_LEFT + col * colW + 12;
+        const iy = y + titleH + row * rowH + 4;
         return (
           <g key={kind}>
             <g transform={`translate(${ix} ${iy}) scale(0.55)`}>
               <LegendSymbol kind={kind} x={0} y={0} />
             </g>
-            <Txt x={ix + 24} y={iy + 18} size={8.5}>{label}</Txt>
+            <Txt x={ix + 26} y={iy + 16} size={8}>{label}</Txt>
           </g>
         );
       })}
@@ -909,17 +965,27 @@ function LegendSheetSvg({
           αναχωρήσεις · Φύλλο {pageNumber}/{totalPages}
         </Txt>
 
-        {/* ── Left column: dynamic IEC legend ─────────────────────── */}
+        {/* ── Left column: dynamic IEC legend (ενιαίος τεχνικός πίνακας) ── */}
         <Txt x={LEGEND_LEFT} y={112} size={11} weight="bold">ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ</Txt>
+        <rect
+          x={LEGEND_LEFT} y={130}
+          width={LEGEND_COL_W} height={items.length * LEGEND_ROW_H}
+          fill="#ffffff" stroke={INK} strokeWidth={1}
+        />
+        {items.map(([kind], idx) =>
+          idx > 0 ? (
+            <line
+              key={`legend-sep-${kind}`}
+              x1={LEGEND_LEFT} y1={130 + idx * LEGEND_ROW_H}
+              x2={LEGEND_LEFT + LEGEND_COL_W} y2={130 + idx * LEGEND_ROW_H}
+              stroke={INK} strokeWidth={0.5}
+            />
+          ) : null,
+        )}
         {items.map(([kind, label], idx) => {
           const y0 = 130 + idx * LEGEND_ROW_H;
           return (
             <g key={kind}>
-              <rect
-                x={LEGEND_LEFT} y={y0}
-                width={LEGEND_COL_W} height={LEGEND_ROW_H - 4}
-                fill="#ffffff" stroke={INK} strokeWidth={0.7}
-              />
               {/* Symbol centred at x=LEGEND_LEFT+36 */}
               <g transform={`translate(${LEGEND_LEFT + 36} ${y0 + 8}) scale(0.72)`}>
                 <LegendSymbol kind={kind} x={0} y={0} />

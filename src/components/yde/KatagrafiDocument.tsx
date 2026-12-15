@@ -988,21 +988,21 @@ export function KatagrafiDocument({
                   </div>
 
                   {/* Περιοχή ψηφιακής σφραγίδας εγκαταστάτη */}
-                  <div className="my-1 flex min-h-[16mm] max-h-[18mm] w-full items-center justify-center">
+                  <div className="my-1 flex min-h-[19mm] max-h-[23mm] w-full items-center justify-center">
                     {installer.stampImage || installer.signatureImage ? (
                       <div className="flex items-center justify-center gap-2">
                         {installer.stampImage && (
                           <img
                             src={installer.stampImage}
                             alt="Ψηφιακή σφραγίδα εγκαταστάτη"
-                            className="max-h-[16mm] max-w-[42mm] object-contain mix-blend-multiply"
+                            className="max-h-[68px] max-w-[190px] object-contain mix-blend-multiply"
                           />
                         )}
                         {installer.signatureImage && (
                           <img
                             src={installer.signatureImage}
                             alt="Ψηφιακή υπογραφή εγκαταστάτη"
-                            className="max-h-[14mm] max-w-[28mm] object-contain mix-blend-multiply"
+                            className="max-h-[60px] max-w-[130px] object-contain mix-blend-multiply"
                           />
                         )}
                       </div>
