@@ -94,6 +94,30 @@ export interface PlanData {
   symbols: PlanSymbol[];
 }
 
+/** Imported κάτοψη backdrop plus its on-canvas transform, saved with the project. */
+export interface PlanBackground {
+  /** data URL of the imported drawing (image / rasterised PDF / DXF); "" means no backdrop. */
+  dataUrl: string;
+  opacity: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+  rotation: number;
+}
+
+export const DEFAULT_PLAN_OPACITY = 0.85;
+
+export function defaultPlanBackground(): PlanBackground {
+  return {
+    dataUrl: "",
+    opacity: DEFAULT_PLAN_OPACITY,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    rotation: 0,
+  };
+}
+
 export interface PanelConfig {
   supply: Supply;
   mainSwitch: number;
@@ -115,6 +139,8 @@ export interface PanelConfig {
   yde: YdeProject;
   /** The 2D floor plan (κάτοψη): rooms and electrical symbols, saved with the project. */
   plan: PlanData;
+  /** The κάτοψη backdrop (background image + transform), saved with the project. */
+  planBackground: PlanBackground;
 }
 
 export const RCD_SENSITIVITY = 30;
@@ -332,6 +358,7 @@ export function defaultConfig(): PanelConfig {
     customItems: [],
     yde: defaultYde(),
     plan: defaultPlan(),
+    planBackground: defaultPlanBackground(),
     circuits: [
       {
         id: "c1",
@@ -464,6 +491,21 @@ export function normalizeConfig(raw: unknown): PanelConfig | null {
       circuits.map((c) => c.id),
     ),
     plan: normalizePlan(raw["plan"]),
+    planBackground: normalizePlanBackground(raw["planBackground"]),
+  };
+}
+
+/** Untrusted JSON to a valid κάτοψη backdrop; a missing/invalid value yields the empty default. */
+export function normalizePlanBackground(raw: unknown): PlanBackground {
+  const d = defaultPlanBackground();
+  if (!isRecord(raw)) return d;
+  return {
+    dataUrl: typeof raw["dataUrl"] === "string" ? raw["dataUrl"] : d.dataUrl,
+    opacity: clampNum(raw["opacity"], 0, 1, d.opacity),
+    scale: clampNum(raw["scale"], 0.05, 10, d.scale),
+    offsetX: clampNum(raw["offsetX"], -6000, 6000, d.offsetX),
+    offsetY: clampNum(raw["offsetY"], -6000, 6000, d.offsetY),
+    rotation: clampNum(raw["rotation"], -360, 360, d.rotation),
   };
 }
 

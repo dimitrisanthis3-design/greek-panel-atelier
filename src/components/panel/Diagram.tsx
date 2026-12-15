@@ -33,6 +33,7 @@ import {
   Ticks,
   Txt,
 } from "./symbols";
+import { TitleBlock } from "./TitleBlock";
 
 // ── Layout constants ────────────────────────────────────────────────────────
 const TABLE_LEFT = 48;
@@ -73,6 +74,12 @@ const ZY = {
   height: 826,
 };
 
+// Γεωμετρία κοινού πινακιδίου CAD (κάτω δεξιά, ευθυγραμμισμένο με το εσωτερικό πλαίσιο).
+const TITLE_BLOCK_W = 420;
+const TITLE_BLOCK_TOP = ZY.title - 16;
+const TITLE_BLOCK_H = ZY.height - 26 - TITLE_BLOCK_TOP;
+const TITLE_BLOCK_TITLE = "ΜΟΝΟΓΡΑΜΜΙΚΟ ΔΙΑΓΡΑΜΜΑ";
+
 function clip(s: string, n: number): string {
   return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
@@ -85,133 +92,6 @@ function SheetFrame({ width, height }: { width: number; height: number }) {
       <rect x={12} y={12} width={width - 24} height={height - 24} fill="none" stroke={INK} strokeWidth={0.5} />
       <rect x={26} y={26} width={width - 52} height={height - 52} fill="none" stroke={INK} strokeWidth={1.4} />
     </>
-  );
-}
-
-// ── Title block ──────────────────────────────────────────────────────────────
-function TitleBlock({
-  cfg,
-  installer,
-  width,
-  pageNumber,
-  totalPages,
-}: {
-  cfg: PanelConfig;
-  installer: Installer;
-  width: number;
-  pageNumber: number;
-  totalPages: number;
-}) {
-  const tbW = 420;
-  const tbX = width - 26 - tbW;
-  const tbY = ZY.title - 16;
-  const tbH = ZY.height - 26 - tbY;
-  const hasStamp = Boolean(installer.stampImage);
-  const hasSignature = Boolean(installer.signatureImage);
-  const hasAnyMark = hasStamp || hasSignature;
-  const installAddress = [cfg.yde.address, cfg.yde.city, cfg.yde.postalCode]
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join(", ");
-  const rows: readonly (readonly [string, string])[] = [
-    ["ΕΡΓΟ", cfg.project],
-    ["ΠΙΝΑΚΑΣ", cfg.panelName],
-    ["ΕΡΓΟΔΟΤΗΣ", cfg.yde.owner],
-    ["ΔΙΕΥΘΥΝΣΗ", installAddress],
-    ["ΑΡ. ΠΑΡΟΧΗΣ", cfg.yde.supplyNo],
-    ["ΜΕΛΕΤΗΤΗΣ", installer.name || cfg.designer],
-    ["ΗΜΕΡΟΜΗΝΙΑ", cfg.date],
-  ];
-  const rowH = tbH / rows.length;
-
-  return (
-    <g>
-      <rect x={tbX} y={tbY} width={tbW} height={tbH} fill="#ffffff" stroke={INK} strokeWidth={1.2} />
-      <line x1={tbX + 270} y1={tbY} x2={tbX + 270} y2={tbY + tbH} stroke={INK} strokeWidth={0.8} />
-      {rows.map(([k], r) =>
-        r > 0 ? (
-          <line
-            key={k}
-            x1={tbX}
-            y1={tbY + rowH * r}
-            x2={tbX + 270}
-            y2={tbY + rowH * r}
-            stroke={INK}
-            strokeWidth={0.5}
-          />
-        ) : null,
-      )}
-      {rows.map(([k, v], r) => (
-        <g key={k}>
-          <Txt x={tbX + 5} y={tbY + rowH * r + rowH / 2 + 3} size={5.5} fill={GREY} weight="bold">
-            {k}
-          </Txt>
-          <Txt x={tbX + 74} y={tbY + rowH * r + rowH / 2 + 3} size={7.5}>
-            {clip(v || "—", 40)}
-          </Txt>
-        </g>
-      ))}
-      {hasAnyMark ? (
-        <g>
-          <Txt x={tbX + 345} y={tbY + 10} anchor="middle" size={7} weight="bold">
-            ΣΦΡΑΓΙΔΑ – ΥΠΟΓΡΑΦΗ
-          </Txt>
-          {hasStamp && hasSignature ? (
-            <>
-              <image
-                href={installer.stampImage}
-                x={tbX + 274}
-                y={tbY + 14}
-                width={68}
-                height={tbH - 24}
-                preserveAspectRatio="xMidYMid meet"
-              >
-                <title>Ψηφιακή σφραγίδα εγκαταστάτη</title>
-              </image>
-              <image
-                href={installer.signatureImage}
-                x={tbX + 346}
-                y={tbY + 14}
-                width={68}
-                height={tbH - 24}
-                preserveAspectRatio="xMidYMid meet"
-              >
-                <title>Ψηφιακή υπογραφή εγκαταστάτη</title>
-              </image>
-            </>
-          ) : (
-            <image
-              href={installer.stampImage || installer.signatureImage}
-              x={tbX + 274}
-              y={tbY + 14}
-              width={140}
-              height={tbH - 24}
-              preserveAspectRatio="xMidYMid meet"
-            >
-              <title>Ψηφιακή σφραγίδα και υπογραφή εγκαταστάτη</title>
-            </image>
-          )}
-          <Txt x={tbX + 345} y={tbY + tbH - 4} anchor="middle" size={7} fill={GREY}>
-            Φύλλο {pageNumber}/{totalPages}
-          </Txt>
-        </g>
-      ) : (
-        <g>
-          <Txt x={tbX + 345} y={tbY + 20} anchor="middle" size={10} weight="bold">
-            ΜΟΝΟΓΡΑΜΜΙΚΟ
-          </Txt>
-          <Txt x={tbX + 345} y={tbY + 33} anchor="middle" size={10} weight="bold">
-            ΔΙΑΓΡΑΜΜΑ
-          </Txt>
-          <Txt x={tbX + 345} y={tbY + 48} anchor="middle" size={7.5} fill={GREY}>
-            Σύμβολα κατά IEC 60617
-          </Txt>
-          <Txt x={tbX + 345} y={tbY + 61} anchor="middle" size={7.5} fill={GREY}>
-            Φύλλο {pageNumber}/{totalPages} · NTS
-          </Txt>
-        </g>
-      )}
-    </g>
   );
 }
 
@@ -639,7 +519,11 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
         <TitleBlock
           cfg={cfg}
           installer={installer}
-          width={W}
+          x={W - 26 - TITLE_BLOCK_W}
+          y={TITLE_BLOCK_TOP}
+          width={TITLE_BLOCK_W}
+          height={TITLE_BLOCK_H}
+          drawingTitle={TITLE_BLOCK_TITLE}
           pageNumber={pageNumber}
           totalPages={totalPages}
         />
@@ -649,6 +533,29 @@ const CircuitSheetSvg = forwardRef<SVGSVGElement, CircuitSheetProps>(function Ci
 });
 
 // ── Inline legend (single-page panels) ──────────────────────────────────────
+/** Greedy word-wrap so legend explanations stay strictly inside their table cell. */
+function wrapToLines(text: string, maxChars: number, maxLines = 2): string[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let cur = "";
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i]!;
+    const candidate = cur ? `${cur} ${w}` : w;
+    if (!cur || candidate.length <= maxChars) {
+      cur = candidate;
+      continue;
+    }
+    lines.push(cur);
+    if (lines.length === maxLines - 1) {
+      lines.push(words.slice(i).join(" "));
+      return lines;
+    }
+    cur = w;
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, maxLines);
+}
+
 function InlineLegend({ cfg, y }: { cfg: PanelConfig; y: number }) {
   const usage = computeLegendUsage(cfg);
   const items = legendItems(usage).slice(0, 6);
@@ -656,6 +563,10 @@ function InlineLegend({ cfg, y }: { cfg: PanelConfig; y: number }) {
   const colW = 220;
   const titleH = 16;
   const rowH = 33;
+  const labelX = 24;
+  const labelSize = 7.5;
+  const maxChars = Math.floor((colW - labelX - 22) / (labelSize * 0.56));
+  const lineH = 9.5;
   const rows = Math.max(1, Math.ceil(items.length / cols));
   const boxW = cols * colW;
   const boxH = titleH + rows * rowH;
@@ -711,12 +622,26 @@ function InlineLegend({ cfg, y }: { cfg: PanelConfig; y: number }) {
         const row = Math.floor(k / cols);
         const ix = TABLE_LEFT + col * colW + 12;
         const iy = y + titleH + row * rowH + 4;
+        const lines = wrapToLines(label, maxChars, 2);
+        const startY = iy + (lines.length > 1 ? 11 : 17);
         return (
           <g key={kind}>
             <g transform={`translate(${ix} ${iy}) scale(0.55)`}>
               <LegendSymbol kind={kind} x={0} y={0} />
             </g>
-            <Txt x={ix + 26} y={iy + 16} size={8}>{label}</Txt>
+            <text
+              x={ix + labelX}
+              y={startY}
+              fontFamily={FONT}
+              fontSize={labelSize}
+              fill={INK}
+            >
+              {lines.map((ln, li) => (
+                <tspan key={li} x={ix + labelX} dy={li === 0 ? 0 : lineH}>
+                  {ln}
+                </tspan>
+              ))}
+            </text>
           </g>
         );
       })}
@@ -875,7 +800,11 @@ function LoadTableSheetSvg({
         <TitleBlock
           cfg={cfg}
           installer={installer}
-          width={W}
+          x={W - 26 - TITLE_BLOCK_W}
+          y={TITLE_BLOCK_TOP}
+          width={TITLE_BLOCK_W}
+          height={TITLE_BLOCK_H}
+          drawingTitle={TITLE_BLOCK_TITLE}
           pageNumber={pageNumber}
           totalPages={totalPages}
         />
@@ -1058,7 +987,11 @@ function LegendSheetSvg({
         <TitleBlock
           cfg={cfg}
           installer={installer}
-          width={W}
+          x={W - 26 - TITLE_BLOCK_W}
+          y={TITLE_BLOCK_TOP}
+          width={TITLE_BLOCK_W}
+          height={TITLE_BLOCK_H}
+          drawingTitle={TITLE_BLOCK_TITLE}
           pageNumber={pageNumber}
           totalPages={totalPages}
         />

@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PinchPanViewport } from "@/components/panel/PinchPanViewport";
+import { TitleBlock } from "@/components/panel/TitleBlock";
 import { downloadSvg } from "@/lib/export-svg";
 import { fileSlug } from "@/lib/csv";
 import {
@@ -44,10 +45,12 @@ import {
 } from "@/lib/electrical-calc";
 import {
   circuitCode,
+  DEFAULT_PLAN_OPACITY,
   normalizeRotation,
   PLAN_PX_PER_METER,
   PLAN_SYMBOL_KINDS,
   type PanelConfig,
+  type PlanBackground,
   type PlanData,
   type PlanRoom,
   type PlanSymbol,
@@ -585,6 +588,13 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
+  // Το υπόβαθρο της κάτοψης ζει μέσα στο PanelConfig (cfg.planBackground) ώστε να
+  // αποθηκεύεται αυτόματα στο localStorage και να μη χάνεται όταν αλλάζει καρτέλα/βήμα.
+  const updatePlanBackground = useCallback((patch: Partial<PlanBackground>) => {
+    const curr = cfgRef.current;
+    onChangeRef.current({ ...curr, planBackground: { ...curr.planBackground, ...patch } });
+  }, []);
+
   const [history, setHistory] = useState<PlanHistoryState>(EMPTY_PLAN_HISTORY);
   const historyRef = useRef<PlanHistoryState>(EMPTY_PLAN_HISTORY);
   const setHistoryBoth = useCallback((next: PlanHistoryState) => {
@@ -604,21 +614,26 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   }, []);
 
   // Κάθε εισαγόμενο αρχείο (εικόνα / PDF / DXF) ορίζεται ως ορατό υπόβαθρο στον καμβά (opacity 0.85).
-  const applyBackground = useCallback(async (file: File): Promise<string | null> => {
-    const res = await importPlanFile(file);
-    if (!res.ok) {
-      toast.error(res.error);
-      return null;
-    }
-    setBgImage(res.dataUrl);
-    setBgOpacity(0.85);
-    setBgScale(1);
-    setBgOffsetX(0);
-    setBgOffsetY(0);
-    setBgRotation(0);
-    setCalibStart(null);
-    return res.dataUrl;
-  }, []);
+  const applyBackground = useCallback(
+    async (file: File): Promise<string | null> => {
+      const res = await importPlanFile(file);
+      if (!res.ok) {
+        toast.error(res.error);
+        return null;
+      }
+      updatePlanBackground({
+        dataUrl: res.dataUrl,
+        opacity: DEFAULT_PLAN_OPACITY,
+        scale: 1,
+        offsetX: 0,
+        offsetY: 0,
+        rotation: 0,
+      });
+      setCalibStart(null);
+      return res.dataUrl;
+    },
+    [updatePlanBackground],
+  );
 
   const applyDroppedFile = useCallback(
     (file: File | null | undefined) => {
@@ -684,9 +699,18 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     const list = used;
     return list.map((kind) => ({ kind, count: counts.get(kind) ?? 0 }));
   }, [symbols]);
-  const legendHeight = 36 + Math.max(2, Math.ceil(usedLegendKinds.length / 3)) * 34;
-  const titleY = 535 + legendHeight + 10;
-  const canvasHeight = titleY + 115;
+  // Κάτω ζώνη σχεδίου: Υπόμνημα Συμβόλων (αριστερά) + Κοινό Πινακάκι CAD (κάτω δεξιά).
+  const LEGEND_TOP = 535;
+  const legendCols = 3;
+  const legendHeight = 36 + Math.max(2, Math.ceil(usedLegendKinds.length / legendCols)) * 34;
+  const TITLE_BLOCK_W = 420;
+  const TITLE_BLOCK_H = 98;
+  const bandHeight = Math.max(legendHeight, TITLE_BLOCK_H);
+  const titleBlockX = CANVAS_W - 26 - TITLE_BLOCK_W;
+  const titleBlockY = LEGEND_TOP + bandHeight - TITLE_BLOCK_H;
+  const legendWidth = titleBlockX - 20 - 14;
+  const legendColW = Math.floor((legendWidth - 28) / legendCols);
+  const canvasHeight = LEGEND_TOP + bandHeight + 26;
 
   const commitPlan = useCallback(
     (nextPlan: PlanData, coalesceKey?: string) => {
@@ -714,12 +738,13 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   );
   const [selectedSymbolId, setSelectedSymbolId] = useState<string | null>(null);
   const [selectedCircuitId, setSelectedCircuitId] = useState<string>(cfg.circuits[1]?.id ?? "");
-  const [bgImage, setBgImage] = useState<string | null>(null);
-  const [bgOpacity, setBgOpacity] = useState<number>(0.45);
-  const [bgScale, setBgScale] = useState<number>(1);
-  const [bgOffsetX, setBgOffsetX] = useState<number>(0);
-  const [bgOffsetY, setBgOffsetY] = useState<number>(0);
-  const [bgRotation, setBgRotation] = useState<number>(0);
+  // Το υπόβαθρο διαβάζεται απευθείας από το έργο (cfg.planBackground) — δεν κρατάμε τοπικό state.
+  const bgImage = cfg.planBackground.dataUrl || null;
+  const bgOpacity = cfg.planBackground.opacity;
+  const bgScale = cfg.planBackground.scale;
+  const bgOffsetX = cfg.planBackground.offsetX;
+  const bgOffsetY = cfg.planBackground.offsetY;
+  const bgRotation = cfg.planBackground.rotation;
   const [calibStart, setCalibStart] = useState<{ x: number; y: number } | null>(null);
   const [calibMeters, setCalibMeters] = useState<number>(3);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -793,10 +818,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   }, [commitPlan]);
 
   const resetBgTransform = () => {
-    setBgScale(1);
-    setBgOffsetX(0);
-    setBgOffsetY(0);
-    setBgRotation(0);
+    updatePlanBackground({ scale: 1, offsetX: 0, offsetY: 0, rotation: 0 });
     setCalibStart(null);
   };
 
@@ -1138,7 +1160,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       } else {
         const nextScale = computeCalibratedScale(bgScale, calibStart, { x, y }, calibMeters);
         if (nextScale !== null) {
-          setBgScale(nextScale);
+          updatePlanBackground({ scale: nextScale });
           toast.success(`Το υπόβαθρο βαθμονομήθηκε (${Math.round(nextScale * 100)}%).`);
         } else {
           toast.error("Επιλέξτε δύο διακριτά σημεία και έγκυρο μήκος σε μέτρα.");
@@ -1385,7 +1407,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       max={1}
                       step={0.05}
                       value={bgOpacity}
-                      onChange={(e) => setBgOpacity(Number(e.target.value))}
+                      onChange={(e) => updatePlanBackground({ opacity: Number(e.target.value) })}
                       className="mt-1 w-full"
                     />
                   </Label>
@@ -1397,7 +1419,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       max={2.5}
                       step={0.05}
                       value={Math.min(2.5, Math.max(0.25, bgScale))}
-                      onChange={(e) => setBgScale(Number(e.target.value))}
+                      onChange={(e) => updatePlanBackground({ scale: Number(e.target.value) })}
                       className="mt-1 w-full"
                     />
                   </Label>
@@ -1410,7 +1432,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                         max={300}
                         step={5}
                         value={bgOffsetX}
-                        onChange={(e) => setBgOffsetX(Number(e.target.value))}
+                        onChange={(e) => updatePlanBackground({ offsetX: Number(e.target.value) })}
                         className="mt-1 w-full"
                       />
                     </Label>
@@ -1422,7 +1444,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                         max={300}
                         step={5}
                         value={bgOffsetY}
-                        onChange={(e) => setBgOffsetY(Number(e.target.value))}
+                        onChange={(e) => updatePlanBackground({ offsetY: Number(e.target.value) })}
                         className="mt-1 w-full"
                       />
                     </Label>
@@ -1435,7 +1457,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       max={180}
                       step={1}
                       value={bgRotation}
-                      onChange={(e) => setBgRotation(Number(e.target.value))}
+                      onChange={(e) => updatePlanBackground({ rotation: Number(e.target.value) })}
                       className="mt-1 w-full"
                     />
                   </Label>
@@ -1483,8 +1505,14 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       variant="outline"
                       className="h-7 text-[11px]"
                       onClick={() => {
-                        setBgImage(null);
-                        resetBgTransform();
+                        updatePlanBackground({
+                          dataUrl: "",
+                          scale: 1,
+                          offsetX: 0,
+                          offsetY: 0,
+                          rotation: 0,
+                        });
+                        setCalibStart(null);
                       }}
                     >
                       Αφαίρεση
@@ -1925,33 +1953,40 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                   </g>
                 )}
 
-                {/* Κάτω Υπόμνημα Χρησιμοποιούμενων Συμβόλων IEC 60617 (πλέγμα 2x3) */}
-                <g aria-label="Υπόμνημα χρησιμοποιούμενων συμβόλων IEC 60617">
+                {/* Υπόμνημα Συμβόλων Κάτοψης (IEC 60617) — αριστερά της κάτω ζώνης */}
+                <g aria-label="Υπόμνημα συμβόλων κάτοψης IEC 60617">
                   <rect
                     x="20"
-                    y="535"
-                    width="1150"
+                    y={LEGEND_TOP}
+                    width={legendWidth}
                     height={legendHeight}
                     fill="#ffffff"
                     stroke="#0f172a"
                     strokeWidth="1.4"
                   />
-                  <line x1="20" y1="559" x2="1170" y2="559" stroke="#0f172a" strokeWidth="1" />
+                  <line
+                    x1="20"
+                    y1={LEGEND_TOP + 24}
+                    x2={20 + legendWidth}
+                    y2={LEGEND_TOP + 24}
+                    stroke="#0f172a"
+                    strokeWidth="1"
+                  />
                   <text
-                    x="34"
-                    y="551"
+                    x="32"
+                    y={LEGEND_TOP + 16}
                     fontSize="11"
                     fontWeight="bold"
                     fontFamily="Arial"
                     fill="#0f172a"
                   >
-                    ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ IEC 60617
+                    ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ ΚΑΤΟΨΗΣ · IEC 60617
                   </text>
                   {usedLegendKinds.map((item, idx) => {
-                    const col = idx % 3;
-                    const row = Math.floor(idx / 3);
-                    const cellX = 36 + col * 380;
-                    const cellY = 582 + row * 34;
+                    const col = idx % legendCols;
+                    const row = Math.floor(idx / legendCols);
+                    const cellX = 22 + col * legendColW;
+                    const cellY = LEGEND_TOP + 47 + row * 34;
                     return (
                       <g key={item.kind}>
                         <g transform={`translate(${cellX + 14}, ${cellY}) scale(0.75)`}>
@@ -1973,95 +2008,18 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                   })}
                 </g>
 
-                {/* Καρτούλα Τίτλου CAD (ίδια δομή με Μονογραμμικό) */}
-                <g aria-label="Καρτούλα τίτλου CAD" transform={`translate(0 ${titleY - 645})`}>
-                  <rect
-                    x="20"
-                    y="645"
-                    width="1150"
-                    height="100"
-                    fill="#ffffff"
-                    stroke="#0f172a"
-                    strokeWidth="1.6"
-                  />
-                  <line x1="20" y1="675" x2="940" y2="675" stroke="#0f172a" strokeWidth="1.1" />
-                  <line x1="940" y1="645" x2="940" y2="745" stroke="#0f172a" strokeWidth="1.4" />
-                  <line x1="480" y1="675" x2="480" y2="745" stroke="#0f172a" strokeWidth="1" />
-                  <line x1="20" y1="710" x2="940" y2="710" stroke="#0f172a" strokeWidth="1" />
-                  <text
-                    x="34"
-                    y="665"
-                    fontSize="13"
-                    fontWeight="bold"
-                    fontFamily="Arial"
-                    fill="#0f172a"
-                  >
-                    ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ
-                  </text>
-                  <text x="34" y="697" fontSize="11" fontFamily="Arial" fill="#0f172a">
-                    <tspan fontWeight="bold">Έργο:</tspan> {cfg.project || "—"}
-                  </text>
-                  <text x="494" y="697" fontSize="11" fontFamily="Arial" fill="#0f172a">
-                    <tspan fontWeight="bold">Ιδιοκτήτης:</tspan> {cfg.yde.owner || "—"}
-                  </text>
-                  <text x="34" y="732" fontSize="11" fontFamily="Arial" fill="#0f172a">
-                    <tspan fontWeight="bold">Μελετητής:</tspan>{" "}
-                    {cfg.designer || installer.name || "—"}
-                  </text>
-                  <text x="494" y="732" fontSize="11" fontFamily="Arial" fill="#0f172a">
-                    <tspan fontWeight="bold">Ημερομηνία:</tspan>{" "}
-                    {cfg.date || "—"}
-                  </text>
-                  <text
-                    x="1055"
-                    y="661"
-                    textAnchor="middle"
-                    fontSize="9"
-                    fontWeight="bold"
-                    fontFamily="Arial"
-                    fill="#334155"
-                  >
-                    ΣΦΡΑΓΙΔΑ – ΥΠΟΓΡΑΦΗ
-                  </text>
-                  {installer.stampImage && installer.signatureImage ? (
-                    <>
-                      <image
-                        href={installer.stampImage}
-                        x="950"
-                        y="667"
-                        width="100"
-                        height="72"
-                        preserveAspectRatio="xMidYMid meet"
-                      />
-                      <image
-                        href={installer.signatureImage}
-                        x="1058"
-                        y="667"
-                        width="100"
-                        height="72"
-                        preserveAspectRatio="xMidYMid meet"
-                      />
-                    </>
-                  ) : installer.stampImage ? (
-                    <image
-                      href={installer.stampImage}
-                      x="965"
-                      y="667"
-                      width="180"
-                      height="72"
-                      preserveAspectRatio="xMidYMid meet"
-                    />
-                  ) : installer.signatureImage ? (
-                    <image
-                      href={installer.signatureImage}
-                      x="965"
-                      y="667"
-                      width="180"
-                      height="72"
-                      preserveAspectRatio="xMidYMid meet"
-                    />
-                  ) : null}
-                </g>
+                {/* Κοινό Πινακάκι CAD — πανομοιότυπο με το Μονογραμμικό Διάγραμμα */}
+                <TitleBlock
+                  cfg={cfg}
+                  installer={installer}
+                  x={titleBlockX}
+                  y={titleBlockY}
+                  width={TITLE_BLOCK_W}
+                  height={TITLE_BLOCK_H}
+                  drawingTitle="ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ"
+                  pageNumber={1}
+                  totalPages={1}
+                />
               </svg>
               </PinchPanViewport>
             </div>

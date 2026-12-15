@@ -710,16 +710,16 @@ export function ProtocolDocument({
           <tbody>
             <tr className="h-[13mm]">
               <Td className="w-[33%] bg-[#f2f2f2] print:bg-[#f2f2f2]">
-                <FitText
-                  text={`Πρωτόκολλο ελέγχου Nο ${doc.protocolNo.trim()}`}
-                  baseSize={9.5}
-                  className="text-[9.5pt] font-bold"
-                />
+                <div className="text-[9px] font-bold">Πρωτόκολλο ελέγχου</div>
+                <div className="mt-1 flex items-baseline gap-2">
+                  <span className="text-[9px] font-bold">Νο.&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                  <span className="text-[11px] font-bold">{doc.protocolNo.trim() || "—"}</span>
+                </div>
                 <FitText
                   text="με βάση την κείμενη νομοθεσία"
-                  baseSize={7.5}
-                  minSize={6}
-                  className="text-[7.5pt] italic"
+                  baseSize={7}
+                  minSize={5.5}
+                  className="text-[7pt] italic"
                 />
               </Td>
               <Td className="w-[37%] text-center">
