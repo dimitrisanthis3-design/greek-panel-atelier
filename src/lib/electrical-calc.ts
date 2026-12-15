@@ -87,7 +87,7 @@ export interface DeddieRecommendation {
 /** Estimate a circuit's connected power from its description or rated protection. */
 export function estimateCircuitPowerKw(c: Circuit): number {
   const desc = c.description.toLowerCase();
-  if (desc.includes("κουζίν") || desc.includes("φούρν")) return 4.5;
+  if (desc.includes("κουζίν") || desc.includes("φούρν")) return 6.5;
   if (desc.includes("θερμοσίφ")) return 4.0;
   if (desc.includes("αντλία")) return 5.5;
   if (desc.includes("κλιματιστ")) return 2.0;

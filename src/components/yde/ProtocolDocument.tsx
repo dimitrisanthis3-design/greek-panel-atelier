@@ -17,7 +17,10 @@ import {
 export const BOX_ON = "☑";
 export const BOX_OFF = "☐";
 
-const OFFICIAL_TOTAL_CIRCUIT_ROWS = 51;
+// Συνολικές γραμμές πίνακα κυκλωμάτων στη Σελίδα 2 (μαζί με τις κενές). Κρατείται <= 36 ώστε
+// το ύψος του πίνακα + το πλαίσιο σφραγίδας/υπογραφής να μην υπερβαίνει τα 280mm (Α4 portrait)
+// και η σφραγίδα να εκτυπώνεται ΠΑΝΤΑ στο κάτω μέρος της Σελίδας 2, χωρίς 3η σελίδα.
+const OFFICIAL_TOTAL_CIRCUIT_ROWS = 36;
 const CELL_CLS = "border border-[#000] px-[4px] py-[2px] align-top text-[#000]";
 const TABLE_CLS = "protocol-table w-full border-collapse border border-[#000] text-[#000]";
 
@@ -594,10 +597,13 @@ export function ProtocolDocument({
 
   const feedRcdBase = doc.feed.rcd && doc.feed.rcd !== "—" ? doc.feed.rcd : "";
   const feedRcdIdnBase = doc.feed.rcdIdn && doc.feed.rcdIdn !== "—" ? doc.feed.rcdIdn : "";
-  const blankRowCount = Math.max(
-    doc.blankRows,
-    Math.max(0, OFFICIAL_TOTAL_CIRCUIT_ROWS - doc.rows.length),
+  // Περιορίζουμε τις συνολικές γραμμές πίνακα (κυκλώματα + κενές) στο OFFICIAL_TOTAL_CIRCUIT_ROWS,
+  // ώστε το ύψος του πίνακα μαζί με το πλαίσιο σφραγίδας/υπογραφής να χωράει στη Σελίδα 2.
+  const totalCircuitSlots = Math.min(
+    doc.rows.length + Math.max(0, doc.blankRows),
+    OFFICIAL_TOTAL_CIRCUIT_ROWS,
   );
+  const blankRowCount = Math.max(0, totalCircuitSlots - doc.rows.length);
 
   const renderMeasurementRow = (row: ProtocolRow) => {
     const conductorsStr = row.conductors > 0 ? String(row.conductors) : "";
@@ -710,9 +716,9 @@ export function ProtocolDocument({
           <tbody>
             <tr className="h-[13mm]">
               <Td className="w-[33%] bg-[#f2f2f2] print:bg-[#f2f2f2]">
-                <div className="text-[9px] font-bold">Πρωτόκολλο ελέγχου</div>
-                <div className="mt-1 flex items-baseline gap-2">
-                  <span className="text-[9px] font-bold">Νο.&nbsp;&nbsp;&nbsp;&nbsp;</span>
+                {/* Μονογραμμική στοίχιση σε όλο το πλάτος του κελιού: "Πρωτόκολλο ελέγχου Νο. ..." */}
+                <div className="flex w-full flex-wrap items-baseline gap-x-1 leading-tight">
+                  <span className="whitespace-nowrap text-[9px] font-bold">Πρωτόκολλο ελέγχου Νο.</span>
                   <span className="text-[11px] font-bold">{doc.protocolNo.trim() || "—"}</span>
                 </div>
                 <FitText

@@ -29,6 +29,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PinchPanViewport } from "@/components/panel/PinchPanViewport";
+import {
+  PrintOrientationStyle,
+  PrintOrientationToggle,
+  type PrintOrientation,
+} from "@/components/panel/print-orientation";
 import { TitleBlock } from "@/components/panel/TitleBlock";
 import { downloadSvg } from "@/lib/export-svg";
 import { fileSlug } from "@/lib/csv";
@@ -81,6 +86,7 @@ const SYMBOL_LABELS: Record<PlanSymbolKind, string> = {
   light: "Φωτιστικό Οροφής",
   wall_light: "Απλίκα (Τοίχου)",
   switch: "Απλός Διακόπτης",
+  switch_ip65: "Στεγανός Διακόπτης IP65 (*)",
   switch_double: "Διπλός / Κομμιτατέρ",
   switch_2way: "Διακόπτης Αλέ-Ρετούρ",
   pushbutton: "Μπουτόν",
@@ -95,6 +101,7 @@ const SYMBOL_LABELS: Record<PlanSymbolKind, string> = {
 
 const SWITCH_KINDS = new Set<PlanSymbolKind>([
   "switch",
+  "switch_ip65",
   "switch_double",
   "switch_2way",
   "pushbutton",
@@ -115,6 +122,7 @@ const LEGEND_LABELS: Record<PlanSymbolKind, string> = {
   light: "ΦΩΤΙΣΤΙΚΟ ΣΗΜΕΙΟ ΟΡΟΦΗΣ",
   wall_light: "ΦΩΤΙΣΤΙΚΟ ΤΟΙΧΟΥ (ΑΠΛΙΚΑ)",
   switch: "ΔΙΑΚΟΠΤΗΣ ΑΠΛΟΣ",
+  switch_ip65: "ΣΤΕΓΑΝΟΣ ΔΙΑΚΟΠΤΗΣ IP65 (*)",
   switch_double: "ΔΙΑΚΟΠΤΗΣ ΚΟΜΜΙΤΑΤΕΡ",
   switch_2way: "ΔΙΑΚΟΠΤΗΣ ΑΛΕ-ΡΕΤΟΥΡ",
   pushbutton: "ΜΠΟΥΤΟΝ",
@@ -269,6 +277,32 @@ function PlanSymbolGlyph({
       // IEC 60617 S00946 — One-pole switch (circle + hooked stem)
       return (
         <>
+          <circle cx="0" cy="0" r="4.5" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
+          <path
+            d="M 3.2 -3.2 L 11.5 -11.5 L 14.5 -8.5"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </>
+      );
+    case "switch_ip65":
+      // ΥΔΕ — Στεγανός διακόπτης IP65: μονόπολος διακόπτης μέσα σε σφραγισμένο περίβλημα (*)
+      return (
+        <>
+          <rect
+            x="-8.5"
+            y="-8.5"
+            width="17"
+            height="17"
+            rx="2.5"
+            fill="none"
+            stroke={stroke}
+            strokeWidth="1.2"
+            strokeDasharray="2.4 1.6"
+          />
           <circle cx="0" cy="0" r="4.5" fill={fillBg} stroke={stroke} strokeWidth="1.8" />
           <path
             d="M 3.2 -3.2 L 11.5 -11.5 L 14.5 -8.5"
@@ -631,6 +665,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const aiInputRef = useRef<HTMLInputElement>(null);
   const bgInputRef = useRef<HTMLInputElement>(null);
   const [subView, setSubView] = useState<"plan" | "calc">("plan");
+  const [printOrientation, setPrintOrientation] = useState<PrintOrientation>("landscape");
   const [aiScanning, setAiScanning] = useState(false);
   const [bgDragActive, setBgDragActive] = useState(false);
   const [installer, setInstaller] = useState<Installer>(() => emptyInstaller());
@@ -765,19 +800,23 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     [applyBackground],
   );
 
-  const usedLegendKinds = useMemo(() => {
+  // Το υπόμνημα προβάλλει πάντα όλα τα σύμβολα IEC 60617 (με τον αριθμό χρήσης τους),
+  // ώστε κάθε σύμβολο — π.χ. ο στεγανός διακόπτης IP65 (*) — να αναγνωρίζεται και με
+  // την επεξήγησή του δίπλα στο πραγματικό του γραφικό.
+  const legendKinds = useMemo(() => {
     const counts = new Map<PlanSymbolKind, number>();
     for (const s of symbols) {
       counts.set(s.kind, (counts.get(s.kind) ?? 0) + 1);
     }
-    const used = PLAN_SYMBOL_KINDS.filter((k) => (counts.get(k) ?? 0) > 0);
-    const list = used;
-    return list.map((kind) => ({ kind, count: counts.get(kind) ?? 0 }));
+    return PLAN_SYMBOL_KINDS.map((kind) => ({ kind, count: counts.get(kind) ?? 0 }));
   }, [symbols]);
   // Κάτω ζώνη σχεδίου: Υπόμνημα Συμβόλων (αριστερά) + Κοινό Πινακάκι CAD (κάτω δεξιά).
   const LEGEND_TOP = 535;
   const legendCols = 3;
-  const legendHeight = 36 + Math.max(2, Math.ceil(usedLegendKinds.length / legendCols)) * 34;
+  const legendRows = Math.max(2, Math.ceil(legendKinds.length / legendCols));
+  /** Ύψος του πίνακα συμβόλων (χωρίς την υποσημείωση). */
+  const legendListHeight = 36 + legendRows * 34;
+  const legendHeight = legendListHeight + 16;
   const TITLE_BLOCK_W = 420;
   const TITLE_BLOCK_H = 98;
   const bandHeight = Math.max(legendHeight, TITLE_BLOCK_H);
@@ -1400,6 +1439,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
 
   return (
     <div className="flex h-full flex-col">
+      <PrintOrientationStyle orientation={printOrientation} />
       {/* Επάνω μπάρα εργαλείων */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-card px-4 py-2.5 print:hidden">
         <div className="flex rounded-md border border-input bg-muted p-0.5">
@@ -1497,6 +1537,11 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
               <Eraser className="h-3.5 w-3.5" />
               Καθαρισμός Κάτοψης
             </Button>
+            <PrintOrientationToggle
+              value={printOrientation}
+              onChange={setPrintOrientation}
+              className="h-8"
+            />
           </div>
         )}
       </div>
@@ -2215,7 +2260,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                     >
                       ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ ΚΑΤΟΨΗΣ · IEC 60617
                     </text>
-                    {usedLegendKinds.map((item, idx) => {
+                    {legendKinds.map((item, idx) => {
                       const col = idx % legendCols;
                       const row = Math.floor(idx / legendCols);
                       const cellX = 22 + col * legendColW;
@@ -2239,6 +2284,17 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                         </g>
                       );
                     })}
+                    {/* Υποσημείωση συμβόλου στεγανού διακόπτη IP65 (*) */}
+                    <text
+                      x="32"
+                      y={LEGEND_TOP + legendListHeight + 11}
+                      fontSize="9"
+                      fontFamily="Arial"
+                      fontStyle="italic"
+                      fill="#0f172a"
+                    >
+                      * Στεγανός διακόπτης βαθμού προστασίας IP65
+                    </text>
                   </g>
 
                   {/* Κοινό Πινακάκι CAD — πανομοιότυπο με το Μονογραμμικό Διάγραμμα */}

@@ -292,6 +292,10 @@ export function floorplanToKatagrafi(result: FloorplanScanResult): KatagrafiData
         return room.counts.sockets + room.counts.sockets_waterproof;
       case "sockets_heavy":
         return room.counts.sockets_heavy + room.counts.sockets_3phase;
+      case "switch_ip65":
+        // Ο στεγανός διακόπτης IP65 (*) δεν μετριέται ξεχωριστά από το AI scan·
+        // συμπληρώνεται χειροκίνητα στον πίνακα Καταγραφής ΕΗΕ.
+        return 0;
       default:
         return room.counts[key];
     }

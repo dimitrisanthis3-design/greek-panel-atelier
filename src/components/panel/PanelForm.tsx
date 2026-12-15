@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, CopyPlus, Mic, MicOff, Plus, Printer, Trash2 } from
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DateField } from "@/components/ui/date-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -319,13 +320,8 @@ export function PanelForm({ cfg, onChange, newId, onPrintList }: Props) {
               className="bg-card"
             />
           </Field>
-          <Field label="Ημερομηνία" htmlFor="date">
-            <Input
-              id="date"
-              value={cfg.date}
-              onChange={(e) => set({ date: e.target.value })}
-              className="bg-card font-mono text-[13px]"
-            />
+          <Field label="Ημερομηνία Σύνταξης / Ελέγχου" htmlFor="date">
+            <DateField id="date" value={cfg.date} onChange={(date) => set({ date })} />
           </Field>
         </div>
       </Section>

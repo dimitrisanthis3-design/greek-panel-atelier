@@ -26,6 +26,7 @@ import {
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { DateField } from "@/components/ui/date-field";
 import {
   Command,
   CommandEmpty,
@@ -509,6 +510,13 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
                 <SelectItem value="none">Χωρίς επιλογή</SelectItem>
               </SelectContent>
             </Select>
+          </Field>
+          <Field label="Ημερομηνία Σύνταξης / Ελέγχου" htmlFor="checkDate">
+            <DateField
+              id="checkDate"
+              value={cfg.date}
+              onChange={(date) => onChange({ ...cfg, date })}
+            />
           </Field>
           <Field
             label="Χρήση / Κατηγορία Χώρου (ΦΕΚ Β' 4654/2021)"

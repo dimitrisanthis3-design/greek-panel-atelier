@@ -4,6 +4,7 @@ import { round2 } from "./yde";
 export type KatagrafiRowKey =
   | "lights"
   | "switches"
+  | "switch_ip65"
   | "switches_2way"
   | "switches_double"
   | "pushbuttons"
@@ -33,6 +34,13 @@ export const KATAGRAFI_ROW_SPECS: readonly KatagrafiRowSpec[] = [
   {
     key: "switches",
     label: "Απλοί διακόπτες",
+    defaultUnitKw: 0,
+    defaultFactor: 1,
+    hasPower: false,
+  },
+  {
+    key: "switch_ip65",
+    label: "Στεγανοί διακόπτες IP65 (*)",
     defaultUnitKw: 0,
     defaultFactor: 1,
     hasPower: false,
@@ -75,7 +83,7 @@ export const KATAGRAFI_ROW_SPECS: readonly KatagrafiRowSpec[] = [
   {
     key: "cooker",
     label: "Ηλεκτρική κουζίνα",
-    defaultUnitKw: 4.5,
+    defaultUnitKw: 6.5,
     defaultFactor: 0.7,
     hasPower: true,
   },
@@ -154,6 +162,7 @@ export function buildKatagrafiFromConfig(cfg: PanelConfig): KatagrafiData {
   const countsByRow: Record<KatagrafiRowKey, Record<string, number>> = {
     lights: emptyCounts(rooms),
     switches: emptyCounts(rooms),
+    switch_ip65: emptyCounts(rooms),
     switches_2way: emptyCounts(rooms),
     switches_double: emptyCounts(rooms),
     pushbuttons: emptyCounts(rooms),
@@ -187,6 +196,9 @@ export function buildKatagrafiFromConfig(cfg: PanelConfig): KatagrafiData {
           break;
         case "switch":
           countsByRow.switches[rid] = (countsByRow.switches[rid] ?? 0) + 1;
+          break;
+        case "switch_ip65":
+          countsByRow.switch_ip65[rid] = (countsByRow.switch_ip65[rid] ?? 0) + 1;
           break;
         case "switch_2way":
           countsByRow.switches_2way[rid] = (countsByRow.switches_2way[rid] ?? 0) + 1;

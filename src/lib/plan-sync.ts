@@ -5,13 +5,14 @@ import type { Room } from "./yde";
 const LIGHT_KINDS = new Set<PlanSymbolKind>(["light", "wall_light"]);
 const SWITCH_KINDS = new Set<PlanSymbolKind>([
   "switch",
+  "switch_ip65",
   "switch_double",
   "switch_2way",
   "pushbutton",
 ]);
 
 const FIXED_APPLIANCES: Partial<Record<PlanSymbolKind, { label: string; kw: number }>> = {
-  cooker: { label: "Ηλ. Κουζίνα", kw: 4.5 },
+  cooker: { label: "Ηλ. Κουζίνα", kw: 6.5 },
   heater: { label: "Θερμοσίφωνας", kw: 4.0 },
   ac: { label: "Κλιματιστικό (A/C)", kw: 1.2 },
 };

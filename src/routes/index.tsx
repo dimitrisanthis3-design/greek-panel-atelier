@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { fallback, zodValidator } from "@tanstack/zod-adapter";
 import {
   AlertTriangle,
+  CalendarDays,
   CheckCircle2,
   Download,
   FileSpreadsheet,
@@ -23,6 +24,10 @@ import { FloorPlanTab } from "@/components/panel/FloorPlanTab";
 import { PanelForm } from "@/components/panel/PanelForm";
 import { PanelListPrint } from "@/components/panel/PanelListPrint";
 import { PinchPanViewport } from "@/components/panel/PinchPanViewport";
+import {
+  PrintOrientationToggle,
+  type PrintOrientation,
+} from "@/components/panel/print-orientation";
 import { ProjectBar } from "@/components/panel/ProjectBar";
 import { ScanDialog } from "@/components/panel/ScanDialog";
 import { YdeTab, type YdeView } from "@/components/panel/YdeTab";
@@ -141,6 +146,7 @@ function Index() {
   const [savedOk, setSavedOk] = useState(true);
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [includeLoadTable, setIncludeLoadTable] = useState(true);
+  const [diagramOrientation, setDiagramOrientation] = useState<PrintOrientation>("landscape");
   const [printList, setPrintList] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
   const idRef = useRef(1000);
@@ -264,6 +270,7 @@ function Index() {
             />
             <span>Συμπερίληψη Πίνακα Φορτίων στην εκτύπωση (2η σελίδα Α4)</span>
           </label>
+          <PrintOrientationToggle value={diagramOrientation} onChange={setDiagramOrientation} />
           <div className="ml-auto flex items-center gap-1 rounded-md border border-input bg-background p-0.5">
             <Button
               variant="ghost"
@@ -380,7 +387,13 @@ function Index() {
               )}
             >
               <PinchPanViewport allowOneFingerPanWhenZoomed wheelZoom>
-                <Diagram ref={svgRef} cfg={cfg} scale={zoom} includeLoadTable={includeLoadTable} />
+                <Diagram
+                  ref={svgRef}
+                  cfg={cfg}
+                  scale={zoom}
+                  includeLoadTable={includeLoadTable}
+                  printOrientation={diagramOrientation}
+                />
               </PinchPanViewport>
             </div>
           </div>
@@ -441,6 +454,13 @@ function Index() {
               : "Σύμβολα IEC 60617 · Κωδικοί Hager · ΕΛΟΤ 60364"}
           </p>
         </div>
+        <span
+          title="Ημερομηνία Σύνταξης / Ελέγχου (επεξεργάσιμη στο Βήμα 01)"
+          className="hidden items-center gap-1.5 rounded-md bg-primary-foreground/10 px-2.5 py-1 font-mono text-xs sm:inline-flex"
+        >
+          <CalendarDays className="h-3.5 w-3.5 opacity-80" />
+          {cfg.date || "—"}
+        </span>
         <Button
           size="sm"
           variant="ghost"

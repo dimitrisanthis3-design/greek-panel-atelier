@@ -31,7 +31,7 @@ describe("mapPlanToYdeRooms", () => {
     expect(rooms[0]?.sockets).toBe(3);
     expect(rooms[0]?.lights).toBe(1);
     expect(rooms[0]?.switches).toBe(1);
-    expect(rooms[0]?.fixedKw).toBe(8.5);
+    expect(rooms[0]?.fixedKw).toBe(10.5);
   });
 
   it("groups symbols placed on an imported background without drawn rooms", () => {

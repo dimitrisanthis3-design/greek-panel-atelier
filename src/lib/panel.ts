@@ -32,6 +32,7 @@ export type PlanSymbolKind =
   | "light"
   | "wall_light"
   | "switch"
+  | "switch_ip65"
   | "switch_double"
   | "switch_2way"
   | "pushbutton"
@@ -48,6 +49,7 @@ export const PLAN_SYMBOL_KINDS: PlanSymbolKind[] = [
   "light",
   "wall_light",
   "switch",
+  "switch_ip65",
   "switch_double",
   "switch_2way",
   "pushbutton",
@@ -384,7 +386,7 @@ export function defaultConfig(): PanelConfig {
         amps: 25,
         curve: "C",
         description: "Κουζίνα",
-        cable: "3x4",
+        cable: "3x6",
         phase: "L",
       },
       {

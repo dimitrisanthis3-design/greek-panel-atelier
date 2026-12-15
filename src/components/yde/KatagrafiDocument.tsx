@@ -65,6 +65,14 @@ const TABLE_ROW_DEFS: KatagrafiTableRowDef[] = [
     hasPower: false,
   },
   {
+    id: "switches_ip65",
+    label: "Στεγανός Διακόπτης IP65 (*)",
+    group: "equipment",
+    standardKey: "switch_ip65",
+    defaultUnitKw: 0,
+    hasPower: false,
+  },
+  {
     id: "switches_double",
     label: "Διακόπτης διπλός",
     group: "equipment",
@@ -169,7 +177,7 @@ const TABLE_ROW_DEFS: KatagrafiTableRowDef[] = [
     label: "Κουζίνα",
     group: "appliances",
     standardKey: "cooker",
-    defaultUnitKw: 8.0,
+    defaultUnitKw: 6.5,
     hasPower: true,
     powerCategory: "machinery",
   },
@@ -901,6 +909,7 @@ export function KatagrafiDocument({
               Η ονομαστική ισχύς μονοφασικού ρευματοδότη συνιστάται κατ&apos; ελάχιστον 0,2 KW.
               <br />
               Συντελεστής ετεροχρονισμού για όλη την εγκατάσταση δεν υπολογίζεται.
+              <br />* Στεγανός διακόπτης βαθμού προστασίας IP65.
             </td>
             <td
               className="border border-black px-[2px] py-[1px] text-center align-middle font-bold leading-tight text-[7.5px]"

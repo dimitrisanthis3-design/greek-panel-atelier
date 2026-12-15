@@ -7,7 +7,7 @@ describe("estimateCircuitPowerKw", () => {
     const circuit = defaultConfig().circuits[0]!;
 
     expect(estimateCircuitPowerKw({ ...circuit, description: "Φωτισμός" })).toBe(0.8);
-    expect(estimateCircuitPowerKw({ ...circuit, description: "Κουζίνα" })).toBe(4.5);
+    expect(estimateCircuitPowerKw({ ...circuit, description: "Κουζίνα" })).toBe(6.5);
   });
 
   it("estimates unnamed three-phase loads from their rated current", () => {

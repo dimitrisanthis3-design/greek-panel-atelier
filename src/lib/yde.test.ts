@@ -43,7 +43,7 @@ describe("protocol page 2 rows", () => {
       kind: "Μικρ/τος B",
       amps: 10,
     });
-    expect(rows[2]).toMatchObject({ section: "4", kind: "Μικρ/τος C", amps: 25 });
+    expect(rows[2]).toMatchObject({ section: "6", kind: "Μικρ/τος C", amps: 25 });
   });
 
   it("writes the measurements typed for each circuit", () => {

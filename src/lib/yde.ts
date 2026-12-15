@@ -375,6 +375,20 @@ export function parseGrDate(s: string): { d: number; m: number; y: number } | nu
   return { d, m: mo, y };
 }
 
+/** Greek "d/m/yyyy" (as stored in cfg.date) to an ISO "yyyy-mm-dd" value for a date input. */
+export function grDateToIso(s: string): string {
+  const p = parseGrDate(s);
+  if (!p) return "";
+  return `${String(p.y).padStart(4, "0")}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}
+
+/** ISO "yyyy-mm-dd" (from a date input) to the Greek "dd/mm/yyyy" format used in documents. */
+export function isoToGrDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return "";
+  return `${m[3]}/${m[2]}/${m[1]}`;
+}
+
 /** Normalize Greek text for case- and accent-insensitive searches. */
 export function normalizeInstallationUseText(value: string): string {
   return value

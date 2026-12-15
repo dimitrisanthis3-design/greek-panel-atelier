@@ -43,7 +43,7 @@ describe("katagrafi", () => {
     const valid = buildKatagrafiFromConfig(cfg);
     const norm = normalizeKatagrafi(valid);
     expect(norm?.rooms).toHaveLength(3);
-    expect(norm?.rows).toHaveLength(11);
+    expect(norm?.rows).toHaveLength(12);
     expect(normalizeKatagrafi({ rooms: [], rows: [] })).toBeUndefined();
   });
 });

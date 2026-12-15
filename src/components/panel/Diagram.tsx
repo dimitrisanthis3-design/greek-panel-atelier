@@ -34,6 +34,7 @@ import {
   Txt,
 } from "./symbols";
 import { TitleBlock } from "./TitleBlock";
+import { PrintOrientationStyle, type PrintOrientation } from "./print-orientation";
 
 // ── Layout constants ────────────────────────────────────────────────────────
 const TABLE_LEFT = 48;
@@ -1003,9 +1004,15 @@ function LegendSheetSvg({
 // ── Main exported component ──────────────────────────────────────────────────
 export const Diagram = forwardRef<
   SVGSVGElement,
-  { cfg: PanelConfig; scale: number | "fit"; includeLoadTable?: boolean }
+  {
+    cfg: PanelConfig;
+    scale: number | "fit";
+    includeLoadTable?: boolean;
+    /** Προσανατολισμός εκτύπωσης A4 (Κατακόρυφα / Οριζόντια). */
+    printOrientation?: PrintOrientation;
+  }
 >(
-  function Diagram({ cfg, scale, includeLoadTable = false }, ref) {
+  function Diagram({ cfg, scale, includeLoadTable = false, printOrientation }, ref) {
     const [installer, setInstaller] = useState<Installer>(emptyInstaller);
     useEffect(() => {
       setInstaller(loadInstaller());
@@ -1015,6 +1022,7 @@ export const Diagram = forwardRef<
       const totalPages = includeLoadTable && cfg.circuits.length > 0 ? 2 : 1;
       return (
         <div className="space-y-6 print:space-y-0">
+          {printOrientation && <PrintOrientationStyle orientation={printOrientation} />}
           <CircuitSheetSvg
             ref={ref}
             cfg={cfg}
@@ -1046,6 +1054,7 @@ export const Diagram = forwardRef<
 
     return (
       <div className="space-y-6 print:space-y-0">
+        {printOrientation && <PrintOrientationStyle orientation={printOrientation} />}
         {pages.map((circuits, idx) => {
           const currentOffset = offset;
           offset += circuits.length;
