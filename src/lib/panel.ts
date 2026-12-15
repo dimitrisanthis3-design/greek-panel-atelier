@@ -105,7 +105,7 @@ export interface PlanBackground {
   rotation: number;
 }
 
-export const DEFAULT_PLAN_OPACITY = 0.85;
+export const DEFAULT_PLAN_OPACITY = 1;
 
 export function defaultPlanBackground(): PlanBackground {
   return {

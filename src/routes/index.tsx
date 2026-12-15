@@ -379,7 +379,7 @@ function Index() {
                 zoom === "fit" ? "w-full max-w-[1500px]" : "w-max",
               )}
             >
-              <PinchPanViewport allowOneFingerPanWhenZoomed>
+              <PinchPanViewport allowOneFingerPanWhenZoomed wheelZoom>
                 <Diagram ref={svgRef} cfg={cfg} scale={zoom} includeLoadTable={includeLoadTable} />
               </PinchPanViewport>
             </div>

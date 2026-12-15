@@ -1,8 +1,10 @@
 import {
   Calculator,
+  Copy,
   Crosshair,
   Download,
   Eraser,
+  Hand,
   ImagePlus,
   LayoutGrid,
   Loader2,
@@ -34,6 +36,7 @@ import {
   floorplanToKatagrafi,
   scanFloorplan,
   type FloorplanInput,
+  type FloorplanPlacedSymbol,
 } from "@/lib/scan-floorplan";
 import { importPlanFile, isPlanImportFile, planDataUrlToPngBase64 } from "@/lib/plan-import";
 import { loadInstaller } from "@/lib/storage";
@@ -99,6 +102,14 @@ const SWITCH_KINDS = new Set<PlanSymbolKind>([
 
 const LIGHT_KINDS = new Set<PlanSymbolKind>(["light", "wall_light"]);
 
+/** Βήματα μετακίνησης με τα βελάκια (x, y σε μονάδες καμβά). */
+const ARROW_KEYS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 const LEGEND_LABELS: Record<PlanSymbolKind, string> = {
   panel: "ΗΛΕΚΤΡΙΚΟΣ ΠΙΝΑΚΑΣ (Γ.Π.)",
   light: "ΦΩΤΙΣΤΙΚΟ ΣΗΜΕΙΟ ΟΡΟΦΗΣ",
@@ -119,6 +130,12 @@ const LEGEND_LABELS: Record<PlanSymbolKind, string> = {
 const SECTIONS = [1.5, 2.5, 4, 6, 10, 16, 25, 35, 50];
 const CANVAS_W = 1190;
 
+/**
+ * Περιοχή όπου σχεδιάζεται το υπόβαθρο της κάτοψης (ίδια με το <image> x/y/w/h).
+ * Χρησιμοποιείται για να μετατραπούν οι ποσοστιαίες συντεταγμένες των συμβόλων AI (0–100)
+ * σε συντεταγμένες καμβά, ώστε να τοποθετούνται πάνω στην κάτοψη.
+ */
+const BG_BOX = { x: 20, y: 20, w: 910, h: 500 };
 
 interface DragState {
   kind: "room" | "symbol";
@@ -127,6 +144,8 @@ interface DragState {
   offsetY: number;
   initialPlan: PlanData;
   moved: boolean;
+  /** Alt+Drag: the symbol was duplicated and this drag moves the clone. */
+  cloned?: boolean;
 }
 
 /**
@@ -565,6 +584,48 @@ function PlanSymbolGlyph({
   }
 }
 
+/** Λέξεις-κλειδιά περιγραφής γραμμής για τα ειδικά φορτία (κουζίνα/θερμοσίφωνας/A/C). */
+const CIRCUIT_KEYWORDS: Partial<Record<PlanSymbolKind, string>> = {
+  cooker: "κουζ",
+  heater: "θερμ",
+  ac: "κλιμ",
+};
+
+/**
+ * Μετατρέπει τα σύμβολα που εντόπισε το AI (ποσοστιαίες συντεταγμένες 0–100) σε PlanSymbol[]
+ * πάνω στην κάτοψη και τα αντιστοιχεί στην κατάλληλη γραμμή του πίνακα.
+ */
+function placeAiSymbols(
+  aiSymbols: FloorplanPlacedSymbol[],
+  circuits: readonly { id: string; description: string }[],
+  makeId: (index: number) => string,
+): PlanSymbol[] {
+  const lightCircuit = circuits[0]?.id ?? "";
+  const socketCircuit = circuits[1]?.id ?? lightCircuit;
+  const findByKeyword = (keyword: string) =>
+    circuits.find((c) => c.description.toLowerCase().includes(keyword))?.id ?? socketCircuit;
+
+  return aiSymbols.map((sym, index) => {
+    const x = Math.round(BG_BOX.x + (sym.xPercent / 100) * BG_BOX.w);
+    const y = Math.round(BG_BOX.y + (sym.yPercent / 100) * BG_BOX.h);
+    let circuitId: string;
+    if (sym.kind === "panel" || sym.kind === "earth") {
+      circuitId = "";
+    } else if (SWITCH_KINDS.has(sym.kind) || LIGHT_KINDS.has(sym.kind)) {
+      circuitId = lightCircuit;
+    } else if (
+      sym.kind === "socket" ||
+      sym.kind === "socket_double" ||
+      sym.kind === "socket_heavy"
+    ) {
+      circuitId = socketCircuit;
+    } else {
+      circuitId = findByKeyword(CIRCUIT_KEYWORDS[sym.kind] ?? "");
+    }
+    return { id: makeId(index), kind: sym.kind, x, y, circuitId, rotation: 0 };
+  });
+}
+
 export function FloorPlanTab({ cfg, onChange }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
   const aiInputRef = useRef<HTMLInputElement>(null);
@@ -675,11 +736,25 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
         }
         // Reuse the existing scan mapping without inventing room geometry or symbol positions.
         const curr = cfgRef.current;
+        // Αυτόματη τοποθέτηση των συμβόλων που εντόπισε το AI πάνω στην κάτοψη (ποσοστιαίες → συντεταγμένες καμβά).
+        const placed = placeAiSymbols(
+          res.result.symbols,
+          curr.circuits,
+          (i) => `ai-${Date.now()}-${i}`,
+        );
         onChangeRef.current({
           ...curr,
+          plan:
+            placed.length > 0
+              ? { ...curr.plan, symbols: [...curr.plan.symbols, ...placed] }
+              : curr.plan,
           yde: { ...curr.yde, katagrafi: floorplanToKatagrafi(res.result) },
         });
-        toast.success(`Αναγνωρίστηκαν ${res.result.rooms.length} χώροι και ενημερώθηκε η Καταγραφή ΕΗΕ.`);
+        toast.success(
+          placed.length > 0
+            ? `Αναγνωρίστηκαν ${res.result.rooms.length} χώροι και ${placed.length} σύμβολα — ενημερώθηκε η Καταγραφή ΕΗΕ.`
+            : `Αναγνωρίστηκαν ${res.result.rooms.length} χώροι και ενημερώθηκε η Καταγραφή ΕΗΕ.`,
+        );
       } catch {
         toast.error("Σφάλμα κατά την ανάλυση της κάτοψης με AI.");
       } finally {
@@ -733,9 +808,9 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     onChangeRef.current({ ...cfgRef.current, plan: nextPlan });
   }, []);
 
-  const [activeTool, setActiveTool] = useState<PlanSymbolKind | "select" | "measure" | "calibrate">(
-    "select",
-  );
+  const [activeTool, setActiveTool] = useState<
+    PlanSymbolKind | "select" | "measure" | "calibrate" | "pan"
+  >("select");
   const [selectedSymbolId, setSelectedSymbolId] = useState<string | null>(null);
   const [selectedCircuitId, setSelectedCircuitId] = useState<string>(cfg.circuits[1]?.id ?? "");
   // Το υπόβαθρο διαβάζεται απευθείας από το έργο (cfg.planBackground) — δεν κρατάμε τοπικό state.
@@ -750,6 +825,13 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const dragRef = useRef<DragState | null>(null);
   const suppressNextCanvasClickRef = useRef(false);
+
+  // ΜΕΡΟΣ Α/B: Ενίσχυση αντίθεσης υποβάθρου (Καθαρό CAD), πρόχειρο αντιγραφής συμβόλου & μενού δεξιού κλικ.
+  const [cadContrast, setCadContrast] = useState(false);
+  const clipboardRef = useRef<PlanSymbol | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; symbolId: string } | null>(
+    null,
+  );
 
   // Μέτρηση απόστασης πάνω στην κάτοψη (σε μέτρα)
   const [measureStart, setMeasureStart] = useState<{ x: number; y: number } | null>(null);
@@ -845,6 +927,42 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
     [commitPlan],
   );
 
+  // ΜΕΡΟΣ Β: Αντιγραφή / επικόλληση (διπλασιασμός) & μικρομετρική μετακίνηση με βελάκια.
+  const copySymbol = useCallback((id: string) => {
+    const sym = cfgRef.current.plan.symbols.find((s) => s.id === id);
+    if (!sym) return;
+    clipboardRef.current = sym;
+    toast.success(`Αντιγράφηκε: ${SYMBOL_LABELS[sym.kind]} — Ctrl+V για επικόλληση.`);
+  }, []);
+
+  const pasteSymbol = useCallback(() => {
+    const clip = clipboardRef.current;
+    if (!clip) return;
+    const currentPlan = cfgRef.current.plan;
+    const id = `sym-${Date.now()}`;
+    const newSym: PlanSymbol = { ...clip, id, x: clip.x + 20, y: clip.y + 20 };
+    setSelectedSymbolId(id);
+    commitPlan({ ...currentPlan, symbols: [...currentPlan.symbols, newSym] });
+    toast.success("Επικολλήθηκε αντίγραφο του συμβόλου.");
+  }, [commitPlan]);
+
+  const nudgeSymbol = useCallback(
+    (id: string, dx: number, dy: number) => {
+      const currentPlan = cfgRef.current.plan;
+      if (!currentPlan.symbols.some((s) => s.id === id)) return;
+      commitPlan(
+        {
+          ...currentPlan,
+          symbols: currentPlan.symbols.map((s) =>
+            s.id === id ? { ...s, x: s.x + dx, y: s.y + dy } : s,
+          ),
+        },
+        `nudge:${id}`,
+      );
+    },
+    [commitPlan],
+  );
+
   // Συντομεύσεις πληκτρολογίου: Ctrl+Z (Undo), Ctrl+Y / Ctrl+Shift+Z (Redo), R (Περιστροφή 45°), Delete
   useEffect(() => {
     if (subView !== "plan") return;
@@ -872,9 +990,29 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
           handleRedo();
           return;
         }
+        const isC = e.code === "KeyC" || e.key.toLowerCase() === "c";
+        const isV = e.code === "KeyV" || e.key.toLowerCase() === "v";
+        if (isC && selectedSymbolId) {
+          e.preventDefault();
+          copySymbol(selectedSymbolId);
+          return;
+        }
+        if (isV && clipboardRef.current) {
+          e.preventDefault();
+          pasteSymbol();
+          return;
+        }
       }
 
       if (isTextControl || mod || e.altKey) return;
+
+      const arrow = ARROW_KEYS[e.key];
+      if (arrow && selectedSymbolId) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        nudgeSymbol(selectedSymbolId, arrow[0] * step, arrow[1] * step);
+        return;
+      }
 
       if ((e.code === "KeyR" || e.key.toLowerCase() === "r") && selectedSymbolId) {
         e.preventDefault();
@@ -891,12 +1029,23 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       if (e.key === "Escape") {
         setSelectedSymbolId(null);
         setMeasureStart(null);
+        setContextMenu(null);
         setActiveTool("select");
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [subView, selectedSymbolId, handleUndo, handleRedo, rotateSymbolBy, removeSymbol]);
+  }, [
+    subView,
+    selectedSymbolId,
+    handleUndo,
+    handleRedo,
+    rotateSymbolBy,
+    removeSymbol,
+    copySymbol,
+    pasteSymbol,
+    nudgeSymbol,
+  ]);
 
   // Επικόλληση εικόνας/PDF/DXF από το πρόχειρο (Ctrl+V) ως υπόβαθρο κάτοψης.
   useEffect(() => {
@@ -945,6 +1094,37 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       kind === "room" ? rooms.find((r) => r.id === id) : symbols.find((s) => s.id === id);
     if (!item) return;
     e.stopPropagation();
+
+    // Alt+Drag πάνω σε σύμβολο: διπλασιασμός — το σύρσιμο μετακινεί το αντίγραφο.
+    if (kind === "symbol" && e.altKey) {
+      const src = symbols.find((s) => s.id === id);
+      if (src) {
+        const cloneId = `sym-${Date.now()}`;
+        const basePlan = cfg.plan;
+        previewPlan({
+          ...basePlan,
+          symbols: [...basePlan.symbols, { ...src, id: cloneId }],
+        });
+        dragRef.current = {
+          kind: "symbol",
+          id: cloneId,
+          offsetX: p.x - src.x,
+          offsetY: p.y - src.y,
+          initialPlan: basePlan,
+          moved: false,
+          cloned: true,
+        };
+        setSelectedSymbolId(cloneId);
+        setDraggingId(cloneId);
+        try {
+          svgRef.current?.setPointerCapture(e.pointerId);
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
+    }
+
     if (kind === "symbol") {
       setSelectedSymbolId(id);
     } else {
@@ -1133,6 +1313,9 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
       suppressNextCanvasClickRef.current = false;
       return;
     }
+
+    // Το εργαλείο Pan (Χέρι) μετακινεί μόνο την προβολή — δεν τοποθετεί σύμβολα.
+    if (activeTool === "pan") return;
 
     const p = pointFromEvent(e.clientX, e.clientY);
     if (!p) return;
@@ -1461,6 +1644,17 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                       className="mt-1 w-full"
                     />
                   </Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={cadContrast ? "default" : "outline"}
+                    className="h-7 w-full gap-1.5 text-[11px]"
+                    onClick={() => setCadContrast((v) => !v)}
+                    title="Ενίσχυση αντίθεσης για πεντακάθαρες μαύρες γραμμές CAD"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Ενίσχυση Αντίθεσης (Καθαρό CAD)
+                  </Button>
                   <div className="space-y-1.5 rounded border border-border/70 bg-muted/40 p-2">
                     <Label className="text-[11px] text-muted-foreground">
                       Πραγματικό μήκος αναφοράς (μ)
@@ -1554,6 +1748,20 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
               >
                 <MousePointer2 className="h-3.5 w-3.5" />
                 Επιλογή / Μετακίνηση / Περιστροφή (R)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTool("pan")}
+                className={cn(
+                  "flex w-full items-center gap-1.5 rounded border px-2 py-1.5 text-left text-[11px] font-medium transition-colors",
+                  activeTool === "pan"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-input hover:bg-accent",
+                )}
+              >
+                <Hand className="h-3.5 w-3.5" />
+                Pan (Χέρι) — μετακίνηση προβολής
               </button>
 
               <div className="grid grid-cols-2 gap-1.5">
@@ -1783,246 +1991,323 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
                 applyDroppedFile(e.dataTransfer?.files?.[0]);
               }}
             >
-              <PinchPanViewport onTwoFingerStart={cancelActiveDrag}>
-              <svg
-                ref={svgRef}
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox={`0 0 ${CANVAS_W} ${canvasHeight}`}
-                fontFamily="Arial"
-                onClick={handleCanvasClick}
-                onPointerMove={handlePointerMove}
-                onPointerUp={endDrag}
-                onPointerCancel={endDrag}
-                style={{ touchAction: "none" }}
-                className={cn(
-                  "w-full border border-slate-400 bg-white",
-                  activeTool === "select" ? "cursor-move" : "cursor-crosshair",
-                )}
+              <PinchPanViewport
+                onTwoFingerStart={cancelActiveDrag}
+                onPanStart={cancelActiveDrag}
+                wheelZoom
+                middlePan
+                spacePan
+                panMode={activeTool === "pan"}
+                minScale={0.3}
+                maxScale={4}
               >
-                {bgImage && (
-                  <image
-                    href={bgImage}
-                    x="20"
-                    y="20"
-                    width="910"
-                    height="500"
-                    opacity={bgOpacity}
-                    preserveAspectRatio="xMidYMid meet"
-                    transform={`translate(${bgOffsetX}, ${bgOffsetY}) translate(475, 270) rotate(${bgRotation}) scale(${bgScale}) translate(-475, -270)`}
-                  />
-                )}
-
-                {rooms.map((rm) => {
-                  const w = rm.wMeters * PLAN_PX_PER_METER;
-                  const h = rm.hMeters * PLAN_PX_PER_METER;
-                  const active = draggingId === rm.id;
-                  return (
-                    <g
-                      key={rm.id}
-                      onPointerDown={(e) => startDrag(e, "room", rm.id)}
-                      className={activeTool === "select" ? "cursor-move" : undefined}
-                    >
-                      <rect
-                        x={rm.x}
-                        y={rm.y}
-                        width={w}
-                        height={h}
-                        fill={bgImage ? "transparent" : "#f8fafc"}
-                        stroke={active ? "#2563eb" : "#0f172a"}
-                        strokeWidth={active ? 5 : 4}
-                      />
-                      <path
-                        d={`M ${rm.x + 12} ${rm.y + h} A 30 30 0 0 1 ${rm.x + 42} ${rm.y + h - 30} L ${rm.x + 42} ${rm.y + h}`}
-                        fill="none"
-                        stroke="#0f172a"
-                        strokeWidth="1.5"
-                      />
-                      <text
-                        x={rm.x + w / 2}
-                        y={rm.y + 22}
-                        textAnchor="middle"
-                        fontSize="12"
-                        fontWeight="bold"
-                        fontFamily="Arial"
-                        fill="#1e293b"
-                      >
-                        {rm.name}
-                      </text>
-                      <text
-                        x={rm.x + w / 2}
-                        y={rm.y + 36}
-                        textAnchor="middle"
-                        fontSize="10"
-                        fontFamily="Arial"
-                        fill="#64748b"
-                      >
-                        {rm.wMeters}μ x {rm.hMeters}μ ({(rm.wMeters * rm.hMeters).toFixed(1)} τ.μ.)
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {symbols.map((sym) => {
-                  const code = circuitLabelFor(sym.circuitId);
-                  const rot = normalizeRotation(sym.rotation ?? 0);
-                  const isSelected = sym.id === selectedSymbolId;
-                  return (
-                    <g
-                      key={sym.id}
-                      transform={`translate(${sym.x}, ${sym.y})`}
-                      onPointerDown={(e) => startDrag(e, "symbol", sym.id)}
-                      onClick={(e) => {
-                        if (activeTool === "select") {
-                          e.stopPropagation();
-                          setSelectedSymbolId(sym.id);
-                        }
-                      }}
-                      onDoubleClick={(e) => {
-                        e.stopPropagation();
-                        removeSymbol(sym.id);
-                      }}
-                      className={activeTool === "select" ? "cursor-move" : undefined}
-                    >
-                      {/* Αόρατη περιοχή κλικ για εύκολη επιλογή λεπτών συμβόλων */}
-                      <circle r="15" fill="transparent" data-ui-only="true" />
-                      {isSelected && (
-                        <circle
-                          r="17"
-                          fill="rgba(37, 99, 235, 0.08)"
-                          stroke="#2563eb"
-                          strokeWidth="1.5"
-                          strokeDasharray="3 2"
-                          data-ui-only="true"
-                        />
-                      )}
-                      <g transform={`rotate(${rot})`}>
-                        <PlanSymbolGlyph kind={sym.kind} />
-                      </g>
-                      {sym.kind === "panel" && (
-                        <text
-                          transform={`rotate(${rot}) translate(0, -17) rotate(${-rot})`}
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                          fontSize="10"
-                          fontWeight="bold"
-                          fontFamily="Arial"
-                          fill="#0f172a"
-                        >
-                          Γ.Π.
-                        </text>
-                      )}
-                      {code && (
-                        <text
-                          transform={`rotate(${rot}) translate(17, 0) rotate(${-rot})`}
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                          fontSize="10"
-                          fontWeight="bold"
-                          fontFamily="Arial"
-                          fill="#0369a1"
-                        >
-                          {code}
-                        </text>
-                      )}
-                    </g>
-                  );
-                })}
-
-                {activeTool === "measure" && measureStart && (
-                  <g data-ui-only="true">
-                    <circle
-                      cx={measureStart.x}
-                      cy={measureStart.y}
-                      r="5"
-                      fill="#2563eb"
-                      stroke="#ffffff"
-                      strokeWidth="1.5"
+                <svg
+                  ref={svgRef}
+                  xmlns="http://www.w3.org/2000/svg"
+                  viewBox={`0 0 ${CANVAS_W} ${canvasHeight}`}
+                  fontFamily="Arial"
+                  onClick={handleCanvasClick}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={endDrag}
+                  onPointerCancel={endDrag}
+                  onContextMenu={(e) => e.preventDefault()}
+                  style={{ touchAction: "none" }}
+                  className={cn(
+                    "w-full border border-slate-400 bg-white",
+                    activeTool === "select"
+                      ? "cursor-move"
+                      : activeTool === "pan"
+                        ? "cursor-grab"
+                        : "cursor-crosshair",
+                  )}
+                >
+                  {bgImage && (
+                    <image
+                      href={bgImage}
+                      x="20"
+                      y="20"
+                      width="910"
+                      height="500"
+                      opacity={bgOpacity}
+                      preserveAspectRatio="xMidYMid meet"
+                      style={
+                        cadContrast ? { filter: "contrast(1.25) brightness(1.05)" } : undefined
+                      }
+                      transform={`translate(${bgOffsetX}, ${bgOffsetY}) translate(475, 270) rotate(${bgRotation}) scale(${bgScale}) translate(-475, -270)`}
                     />
-                  </g>
-                )}
-                {activeTool === "calibrate" && calibStart && (
-                  <g data-ui-only="true">
-                    <circle
-                      cx={calibStart.x}
-                      cy={calibStart.y}
-                      r="6"
-                      fill="#dc2626"
-                      stroke="#ffffff"
-                      strokeWidth="1.5"
-                    />
-                  </g>
-                )}
+                  )}
 
-                {/* Υπόμνημα Συμβόλων Κάτοψης (IEC 60617) — αριστερά της κάτω ζώνης */}
-                <g aria-label="Υπόμνημα συμβόλων κάτοψης IEC 60617">
-                  <rect
-                    x="20"
-                    y={LEGEND_TOP}
-                    width={legendWidth}
-                    height={legendHeight}
-                    fill="#ffffff"
-                    stroke="#0f172a"
-                    strokeWidth="1.4"
-                  />
-                  <line
-                    x1="20"
-                    y1={LEGEND_TOP + 24}
-                    x2={20 + legendWidth}
-                    y2={LEGEND_TOP + 24}
-                    stroke="#0f172a"
-                    strokeWidth="1"
-                  />
-                  <text
-                    x="32"
-                    y={LEGEND_TOP + 16}
-                    fontSize="11"
-                    fontWeight="bold"
-                    fontFamily="Arial"
-                    fill="#0f172a"
-                  >
-                    ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ ΚΑΤΟΨΗΣ · IEC 60617
-                  </text>
-                  {usedLegendKinds.map((item, idx) => {
-                    const col = idx % legendCols;
-                    const row = Math.floor(idx / legendCols);
-                    const cellX = 22 + col * legendColW;
-                    const cellY = LEGEND_TOP + 47 + row * 34;
+                  {rooms.map((rm) => {
+                    const w = rm.wMeters * PLAN_PX_PER_METER;
+                    const h = rm.hMeters * PLAN_PX_PER_METER;
+                    const active = draggingId === rm.id;
                     return (
-                      <g key={item.kind}>
-                        <g transform={`translate(${cellX + 14}, ${cellY}) scale(0.75)`}>
-                          <PlanSymbolGlyph kind={item.kind} />
-                        </g>
+                      <g
+                        key={rm.id}
+                        onPointerDown={(e) => startDrag(e, "room", rm.id)}
+                        className={activeTool === "select" ? "cursor-move" : undefined}
+                      >
+                        <rect
+                          x={rm.x}
+                          y={rm.y}
+                          width={w}
+                          height={h}
+                          fill={bgImage ? "transparent" : "#f8fafc"}
+                          stroke={active ? "#2563eb" : "#0f172a"}
+                          strokeWidth={active ? 5 : 4}
+                        />
+                        <path
+                          d={`M ${rm.x + 12} ${rm.y + h} A 30 30 0 0 1 ${rm.x + 42} ${rm.y + h - 30} L ${rm.x + 42} ${rm.y + h}`}
+                          fill="none"
+                          stroke="#0f172a"
+                          strokeWidth="1.5"
+                        />
                         <text
-                          x={cellX + 42}
-                          y={cellY + 4}
-                          fontSize="10.5"
+                          x={rm.x + w / 2}
+                          y={rm.y + 22}
+                          textAnchor="middle"
+                          fontSize="12"
                           fontWeight="bold"
                           fontFamily="Arial"
-                          fill="#0f172a"
+                          fill="#1e293b"
                         >
-                          {LEGEND_LABELS[item.kind]}
-                          {item.count > 0 ? ` (${item.count})` : ""}
+                          {rm.name}
+                        </text>
+                        <text
+                          x={rm.x + w / 2}
+                          y={rm.y + 36}
+                          textAnchor="middle"
+                          fontSize="10"
+                          fontFamily="Arial"
+                          fill="#64748b"
+                        >
+                          {rm.wMeters}μ x {rm.hMeters}μ ({(rm.wMeters * rm.hMeters).toFixed(1)}{" "}
+                          τ.μ.)
                         </text>
                       </g>
                     );
                   })}
-                </g>
 
-                {/* Κοινό Πινακάκι CAD — πανομοιότυπο με το Μονογραμμικό Διάγραμμα */}
-                <TitleBlock
-                  cfg={cfg}
-                  installer={installer}
-                  x={titleBlockX}
-                  y={titleBlockY}
-                  width={TITLE_BLOCK_W}
-                  height={TITLE_BLOCK_H}
-                  drawingTitle="ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ"
-                  pageNumber={1}
-                  totalPages={1}
-                />
-              </svg>
+                  {symbols.map((sym) => {
+                    const code = circuitLabelFor(sym.circuitId);
+                    const rot = normalizeRotation(sym.rotation ?? 0);
+                    const isSelected = sym.id === selectedSymbolId;
+                    return (
+                      <g
+                        key={sym.id}
+                        transform={`translate(${sym.x}, ${sym.y})`}
+                        onPointerDown={(e) => startDrag(e, "symbol", sym.id)}
+                        onClick={(e) => {
+                          if (activeTool === "select") {
+                            e.stopPropagation();
+                            setSelectedSymbolId(sym.id);
+                          }
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          removeSymbol(sym.id);
+                        }}
+                        onContextMenu={(e) => {
+                          if (activeTool !== "select") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setSelectedSymbolId(sym.id);
+                          setContextMenu({ x: e.clientX, y: e.clientY, symbolId: sym.id });
+                        }}
+                        className={activeTool === "select" ? "cursor-move" : undefined}
+                      >
+                        {/* Αόρατη περιοχή κλικ για εύκολη επιλογή λεπτών συμβόλων */}
+                        <circle r="15" fill="transparent" data-ui-only="true" />
+                        {isSelected && (
+                          <circle
+                            r="17"
+                            fill="rgba(37, 99, 235, 0.08)"
+                            stroke="#2563eb"
+                            strokeWidth="1.5"
+                            strokeDasharray="3 2"
+                            data-ui-only="true"
+                          />
+                        )}
+                        <g transform={`rotate(${rot})`}>
+                          <PlanSymbolGlyph kind={sym.kind} />
+                        </g>
+                        {sym.kind === "panel" && (
+                          <text
+                            transform={`rotate(${rot}) translate(0, -17) rotate(${-rot})`}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fontSize="10"
+                            fontWeight="bold"
+                            fontFamily="Arial"
+                            fill="#0f172a"
+                          >
+                            Γ.Π.
+                          </text>
+                        )}
+                        {code && (
+                          <text
+                            transform={`rotate(${rot}) translate(17, 0) rotate(${-rot})`}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fontSize="10"
+                            fontWeight="bold"
+                            fontFamily="Arial"
+                            fill="#0369a1"
+                          >
+                            {code}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  })}
+
+                  {activeTool === "measure" && measureStart && (
+                    <g data-ui-only="true">
+                      <circle
+                        cx={measureStart.x}
+                        cy={measureStart.y}
+                        r="5"
+                        fill="#2563eb"
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                      />
+                    </g>
+                  )}
+                  {activeTool === "calibrate" && calibStart && (
+                    <g data-ui-only="true">
+                      <circle
+                        cx={calibStart.x}
+                        cy={calibStart.y}
+                        r="6"
+                        fill="#dc2626"
+                        stroke="#ffffff"
+                        strokeWidth="1.5"
+                      />
+                    </g>
+                  )}
+
+                  {/* Υπόμνημα Συμβόλων Κάτοψης (IEC 60617) — αριστερά της κάτω ζώνης */}
+                  <g aria-label="Υπόμνημα συμβόλων κάτοψης IEC 60617">
+                    <rect
+                      x="20"
+                      y={LEGEND_TOP}
+                      width={legendWidth}
+                      height={legendHeight}
+                      fill="#ffffff"
+                      stroke="#0f172a"
+                      strokeWidth="1.4"
+                    />
+                    <line
+                      x1="20"
+                      y1={LEGEND_TOP + 24}
+                      x2={20 + legendWidth}
+                      y2={LEGEND_TOP + 24}
+                      stroke="#0f172a"
+                      strokeWidth="1"
+                    />
+                    <text
+                      x="32"
+                      y={LEGEND_TOP + 16}
+                      fontSize="11"
+                      fontWeight="bold"
+                      fontFamily="Arial"
+                      fill="#0f172a"
+                    >
+                      ΥΠΟΜΝΗΜΑ ΣΥΜΒΟΛΩΝ ΚΑΤΟΨΗΣ · IEC 60617
+                    </text>
+                    {usedLegendKinds.map((item, idx) => {
+                      const col = idx % legendCols;
+                      const row = Math.floor(idx / legendCols);
+                      const cellX = 22 + col * legendColW;
+                      const cellY = LEGEND_TOP + 47 + row * 34;
+                      return (
+                        <g key={item.kind}>
+                          <g transform={`translate(${cellX + 14}, ${cellY}) scale(0.75)`}>
+                            <PlanSymbolGlyph kind={item.kind} />
+                          </g>
+                          <text
+                            x={cellX + 42}
+                            y={cellY + 4}
+                            fontSize="10.5"
+                            fontWeight="bold"
+                            fontFamily="Arial"
+                            fill="#0f172a"
+                          >
+                            {LEGEND_LABELS[item.kind]}
+                            {item.count > 0 ? ` (${item.count})` : ""}
+                          </text>
+                        </g>
+                      );
+                    })}
+                  </g>
+
+                  {/* Κοινό Πινακάκι CAD — πανομοιότυπο με το Μονογραμμικό Διάγραμμα */}
+                  <TitleBlock
+                    cfg={cfg}
+                    installer={installer}
+                    x={titleBlockX}
+                    y={titleBlockY}
+                    width={TITLE_BLOCK_W}
+                    height={TITLE_BLOCK_H}
+                    drawingTitle="ΚΑΤΟΨΗ ΗΛΕΚΤΡΟΛΟΓΙΚΗΣ ΕΓΚΑΤΑΣΤΑΣΗΣ"
+                    pageNumber={1}
+                    totalPages={1}
+                  />
+                </svg>
               </PinchPanViewport>
             </div>
+
+            {/* Μενού δεξιού κλικ πάνω σε σύμβολο (Αντιγραφή / Περιστροφή +45° / Διαγραφή) */}
+            {contextMenu && (
+              <div
+                className="fixed inset-0 z-40 print:hidden"
+                onPointerDown={() => setContextMenu(null)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setContextMenu(null);
+                }}
+              >
+                <div
+                  className="absolute z-50 min-w-44 rounded-md border border-border bg-card p-1 text-xs shadow-md"
+                  style={{ left: contextMenu.x, top: contextMenu.y }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-accent"
+                    onClick={() => {
+                      copySymbol(contextMenu.symbolId);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Αντιγραφή
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left hover:bg-accent"
+                    onClick={() => {
+                      rotateSymbolBy(contextMenu.symbolId, 45);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <RotateCw className="h-3.5 w-3.5" />
+                    Περιστροφή +45°
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-destructive hover:bg-destructive/10"
+                    onClick={() => {
+                      removeSymbol(contextMenu.symbolId);
+                      setContextMenu(null);
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Διαγραφή
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ) : (

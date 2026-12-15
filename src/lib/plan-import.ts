@@ -50,7 +50,10 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 /** 1η σελίδα PDF σε εικόνα υψηλής ανάλυσης (dataURL) μέσω pdfjs-dist. */
-const PDF_MAX_WIDTH = 2200;
+// Κρυστάλλινη ανάλυση: κλίμακα απόδοσης ≥ 2.5 και πλάτος ≥ 2400px, ώστε οι μαύρες
+// γραμμές CAD να είναι πεντακάθαρες (ενισχύεται περαιτέρω με «Ενίσχυση Αντίθεσης»).
+const PDF_MIN_SCALE = 2.5;
+const PDF_MIN_WIDTH = 2400;
 
 async function pdfToHighResDataUrl(file: File): Promise<string> {
   const pdfjs = await import("pdfjs-dist");
@@ -62,7 +65,7 @@ async function pdfToHighResDataUrl(file: File): Promise<string> {
   try {
     const page = await doc.getPage(1);
     const base = page.getViewport({ scale: 1 });
-    const scale = Math.min(4, Math.max(1.5, PDF_MAX_WIDTH / base.width));
+    const scale = Math.max(PDF_MIN_SCALE, PDF_MIN_WIDTH / base.width);
     const viewport = page.getViewport({ scale });
 
     const canvas = document.createElement("canvas");

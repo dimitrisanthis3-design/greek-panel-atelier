@@ -2,6 +2,7 @@
 // electrical symbols per room from a PDF, JPG or PNG file using the user's Gemini API key.
 import { KATAGRAFI_ROW_SPECS, type KatagrafiData, type KatagrafiRowKey } from "./katagrafi";
 import { createClientOnlyFn } from "@tanstack/react-start";
+import type { PlanSymbolKind } from "./panel";
 import type { GeminiResult } from "./scan.client";
 import { loadGeminiKey } from "./storage";
 
@@ -46,11 +47,49 @@ export interface FloorplanRoom {
   counts: FloorplanLoadCounts;
 }
 
+/**
+ * An electrical symbol recognised on the floor plan together with its position,
+ * expressed as a percentage of the drawing (0–100), so it can be placed on the 2D κάτοψη.
+ */
+export interface FloorplanPlacedSymbol {
+  /** Symbol kind, already mapped to a valid {@link PlanSymbolKind}. */
+  kind: PlanSymbolKind;
+  /** Horizontal position as a percentage (0–100) of the drawing width. */
+  xPercent: number;
+  /** Vertical position as a percentage (0–100) of the drawing height. */
+  yPercent: number;
+  /** Optional room name the symbol belongs to. */
+  room?: string;
+}
+
 export interface FloorplanScanResult {
   rooms: FloorplanRoom[];
   totals: FloorplanLoadCounts;
   notes: string;
+  /** Recognised symbols with their percentage coordinates (may be empty). */
+  symbols: FloorplanPlacedSymbol[];
 }
+
+/**
+ * Symbol kinds the model may return, mapped to the drawing's {@link PlanSymbolKind}.
+ * Sockets are normalised to the closest available glyph (στεγανός/ενισχυμένος → socket_heavy).
+ */
+export const AI_SYMBOL_KIND_MAP: Record<string, PlanSymbolKind> = {
+  panel: "panel",
+  light: "light",
+  wall_light: "wall_light",
+  switch: "switch",
+  switch_double: "switch_double",
+  switch_2way: "switch_2way",
+  pushbutton: "pushbutton",
+  socket: "socket",
+  socket_double: "socket_double",
+  socket_waterproof: "socket_heavy",
+  socket_heavy: "socket_heavy",
+  cooker: "cooker",
+  heater: "heater",
+  ac: "ac",
+};
 
 export type FloorplanMimeType = "application/pdf" | "image/jpeg" | "image/png";
 
@@ -95,6 +134,19 @@ export const FLOORPLAN_GEMINI_RESPONSE_SCHEMA = {
       },
     },
     notes: { type: "STRING" },
+    symbols: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          kind: { type: "STRING" },
+          x: { type: "NUMBER" },
+          y: { type: "NUMBER" },
+          room: { type: "STRING" },
+        },
+        required: ["kind", "x", "y"],
+      },
+    },
   },
   required: ["rooms", "notes"],
 } as const;
@@ -120,6 +172,19 @@ export const FLOORPLAN_SCAN_PROMPT = `Είσαι έμπειρος Έλληνας
 - ac: Κλιματιστικά (σύμβολο A/C, κλιματιστική μονάδα, ένδειξη A/C, ΚΛ, ΚΛΙΜ).
 - washer: Πλυντήρια (πλυντήριο ρούχων ή πιάτων, σύμβολο τυμπάνου ή ένδειξη ΠΛ, Π/Ρ, Π/Π, WM, DW).
 
+ΕΚΤΟΣ από τις ποσότητες ανά δωμάτιο, εντόπισε ΚΑΙ τη ΘΕΣΗ κάθε μεμονωμένου ηλεκτρολογικού συμβόλου πάνω στην κάτοψη και επέστρεψέ την στο πεδίο symbols. Για κάθε σύμβολο δώσε:
+- kind: μία από τις παρακάτω ακριβείς τιμές (πεζά, αγγλικά):
+  panel (ηλεκτρικός πίνακας / Γ.Π.), light (φωτιστικό οροφής), wall_light (απλίκα τοίχου),
+  switch (απλός διακόπτης), switch_double (διπλός / κομμιτατέρ), switch_2way (αλέ-ρετούρ),
+  pushbutton (μπουτόν), socket (ρευματοδότης σούκο απλός), socket_double (διπλός ρευματοδότης),
+  socket_waterproof (στεγανός ρευματοδότης), socket_heavy (ενισχυμένος ρευματοδότης),
+  cooker (ηλεκτρική κουζίνα), heater (θερμοσίφωνας), ac (κλιματιστικό A/C).
+- x: οριζόντια θέση του κέντρου του συμβόλου ως ποσοστό (0–100) του πλάτους της κάτοψης.
+- y: κατακόρυφη θέση του κέντρου του συμβόλου ως ποσοστό (0–100) του ύψους της κάτοψης.
+- room: το όνομα του χώρου όπου βρίσκεται το σύμβολο (κατά προτίμηση ίδιο με τα ονόματα των rooms).
+
+Οι συντεταγμένες x, y είναι ποσοστά (0 = αριστερό/πάνω άκρο, 100 = δεξί/κάτω άκρο της κάτοψης), δίνονται ως αριθμοί 0–100 και όχι pixels. Μην τοποθετείς σύμβολα που ανήκουν μόνο στο υπόμνημα ή στον πίνακα τίτλου. Συνέχισε να συμπληρώνεις τα rooms/counts όπως πριν, ώστε να συμφωνούν με τα symbols.
+
 Επέστρεψε καθαρό JSON σύμφωνα με το response schema. Στο notes γράψε σύντομα στα ελληνικά τυχόν δυσανάγνωστα σύμβολα, αμφιβολίες ή παρατηρήσεις ελέγχου.`;
 
 /** Return a zero-initialized count object covering every floorplan load category. */
@@ -142,6 +207,18 @@ function toNonNegativeInt(value: unknown): number {
         : Number.NaN;
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.min(999, Math.round(n));
+}
+
+/** Percentage coordinate (0–100) from an untrusted value; null when unreadable. */
+function toPercent(value: unknown): number | null {
+  const n =
+    typeof value === "number"
+      ? value
+      : typeof value === "string" && value.trim()
+        ? Number(value.trim().replace(",", ".").replace("%", ""))
+        : Number.NaN;
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.min(100, n));
 }
 
 /**
@@ -171,7 +248,30 @@ export function parseFloorplanScanResult(raw: unknown): FloorplanScanResult | nu
   }
 
   const notes = typeof raw["notes"] === "string" ? raw["notes"].trim() : "";
-  return { rooms, totals, notes };
+  const symbols = parsePlaceSymbols(raw["symbols"]);
+  return { rooms, totals, notes, symbols };
+}
+
+/**
+ * Sanitize the untrusted `symbols` array into placed symbols with valid plan kinds
+ * and clamped percentage coordinates. Unknown kinds or unreadable coordinates are dropped.
+ */
+export function parsePlaceSymbols(raw: unknown): FloorplanPlacedSymbol[] {
+  if (!Array.isArray(raw)) return [];
+  const symbols: FloorplanPlacedSymbol[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const rawKind = typeof entry["kind"] === "string" ? entry["kind"].trim().toLowerCase() : "";
+    const kind = AI_SYMBOL_KIND_MAP[rawKind];
+    if (!kind) continue;
+    const xPercent = toPercent(entry["x"]);
+    const yPercent = toPercent(entry["y"]);
+    if (xPercent === null || yPercent === null) continue;
+    const room = typeof entry["room"] === "string" ? entry["room"].trim() : "";
+    symbols.push(room ? { kind, xPercent, yPercent, room } : { kind, xPercent, yPercent });
+    if (symbols.length >= 500) break;
+  }
+  return symbols;
 }
 
 /** Convert a floorplan scan result into the ΥΔΕ Katagrafi matrix structure. */
@@ -307,21 +407,23 @@ async function resolveFloorplanPayload(
 }
 
 /** Low-level Gemini floorplan scan call matching scanWithGemini(apiKey, mimeType, base64). */
-export const scanFloorplanWithGemini = createClientOnlyFn(async (
-  apiKey: string,
-  mimeType: FloorplanMimeType,
-  base64: string,
-): Promise<FloorplanScanResponse> => {
-  const { requestGeminiJson } = await import("./scan.client");
-  return requestGeminiJson({
-    apiKey,
-    parts: [{ inlineData: { mimeType, data: base64 } }, { text: FLOORPLAN_SCAN_PROMPT }],
-    responseSchema: FLOORPLAN_GEMINI_RESPONSE_SCHEMA,
-    parse: parseFloorplanScanResult,
-    emptyResultError:
-      "Δεν αναγνωρίστηκαν χώροι ή ηλεκτρολογικά σύμβολα στην κάτοψη. Δοκιμάστε πιο καθαρή λήψη ή PDF.",
-  });
-});
+export const scanFloorplanWithGemini = createClientOnlyFn(
+  async (
+    apiKey: string,
+    mimeType: FloorplanMimeType,
+    base64: string,
+  ): Promise<FloorplanScanResponse> => {
+    const { requestGeminiJson } = await import("./scan.client");
+    return requestGeminiJson({
+      apiKey,
+      parts: [{ inlineData: { mimeType, data: base64 } }, { text: FLOORPLAN_SCAN_PROMPT }],
+      responseSchema: FLOORPLAN_GEMINI_RESPONSE_SCHEMA,
+      parse: parseFloorplanScanResult,
+      emptyResultError:
+        "Δεν αναγνωρίστηκαν χώροι ή ηλεκτρολογικά σύμβολα στην κάτοψη. Δοκιμάστε πιο καθαρή λήψη ή PDF.",
+    });
+  },
+);
 
 /**
  * Analyze an EHE electrical floorplan (PDF, JPG, or PNG) using the user's stored Gemini API key
