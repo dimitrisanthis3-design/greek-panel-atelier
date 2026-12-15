@@ -665,7 +665,7 @@ export function FloorPlanTab({ cfg, onChange }: Props) {
   const aiInputRef = useRef<HTMLInputElement>(null);
   const bgInputRef = useRef<HTMLInputElement>(null);
   const [subView, setSubView] = useState<"plan" | "calc">("plan");
-  const [printOrientation, setPrintOrientation] = useState<PrintOrientation>("landscape");
+  const [printOrientation, setPrintOrientation] = useState<PrintOrientation>("portrait");
   const [aiScanning, setAiScanning] = useState(false);
   const [bgDragActive, setBgDragActive] = useState(false);
   const [installer, setInstaller] = useState<Installer>(() => emptyInstaller());

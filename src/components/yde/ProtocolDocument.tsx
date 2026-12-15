@@ -1,6 +1,11 @@
 // Επίσημο Πρωτόκολλο Ελέγχου Εσωτερικής Ηλεκτρικής Εγκατάστασης κατά ΕΛΟΤ HD 384 / 60364,
 // σχεδιασμένο 1:1 σύμφωνα με το templates/protokollo.htm σε καθαρές σελίδες Α4 (@media print).
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  PrintOrientationStyle,
+  PrintOrientationToggle,
+  usePrintOrientation,
+} from "@/components/panel/print-orientation";
 import type { DocCheck, ProtocolDoc, ProtocolRow } from "@/lib/protocol";
 import { loadInstaller } from "@/lib/storage";
 import {
@@ -50,6 +55,7 @@ export interface ProtocolDocumentHandlers {
   onEarthTypeChange: (earthType: EarthType) => void;
   onLabelAffixedChange: (labelAffixed: boolean) => void;
   onConclusionChange: (conclusion: ProtocolConclusion) => void;
+  onNextCheckChange: (nextCheck: string) => void;
 }
 
 interface MeasureOverride {
@@ -564,9 +570,11 @@ export function ProtocolDocument({
   onEarthTypeChange,
   onLabelAffixedChange,
   onConclusionChange,
+  onNextCheckChange,
 }: ProtocolDocumentHandlers & { doc: ProtocolDoc }) {
   const i = doc.installer;
   const [overrides, setOverrides] = useState<Record<string, MeasureOverride>>({});
+  const { orientation, setOrientation } = usePrintOrientation();
 
   const readEditable = (key: string, base: string) => {
     const entry = overrides[key];
@@ -672,6 +680,10 @@ export function ProtocolDocument({
 
   return (
     <div className="space-y-6 print:space-y-0">
+      <PrintOrientationStyle orientation={orientation} />
+      <div className="flex justify-end print:hidden">
+        <PrintOrientationToggle value={orientation} onChange={setOrientation} />
+      </div>
       <style>{`
         .protokollo-sheet,
         .protokollo-sheet * {
@@ -685,10 +697,6 @@ export function ProtocolDocument({
           border-collapse: collapse;
         }
         @media print {
-          @page {
-            size: A4 portrait;
-            margin: 6mm;
-          }
           /* Τα επεξεργάσιμα κελιά τυπώνονται σαν καθαρό χαρτί: χωρίς περίγραμμα ή φόντο. */
           .protokollo-sheet input,
           .protokollo-sheet textarea,
@@ -1036,8 +1044,14 @@ export function ProtocolDocument({
                 <div className="text-[8pt] font-bold">
                   Διενέργεια επόμενου τακτικού επανελέγχου έως:
                 </div>
-                <div className="mx-auto mt-1 min-h-[5.5mm] w-4/5 border border-[#000] bg-white px-1 py-[1px] text-[8pt] font-bold">
-                  {doc.nextCheck.trim()}
+                <div className="mx-auto mt-1 min-h-[5.5mm] w-4/5 border border-[#000] bg-white px-1 py-[1px]">
+                  <input
+                    aria-label="Ημερομηνία επόμενου τακτικού επανελέγχου"
+                    value={doc.nextCheck}
+                    placeholder="……/……/……"
+                    onChange={(e) => onNextCheckChange(e.target.value)}
+                    className="w-full bg-transparent text-center text-[8pt] font-bold text-[#000] outline-none"
+                  />
                 </div>
               </Td>
             </tr>

@@ -146,7 +146,7 @@ function Index() {
   const [savedOk, setSavedOk] = useState(true);
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [includeLoadTable, setIncludeLoadTable] = useState(true);
-  const [diagramOrientation, setDiagramOrientation] = useState<PrintOrientation>("landscape");
+  const [diagramOrientation, setDiagramOrientation] = useState<PrintOrientation>("portrait");
   const [printList, setPrintList] = useState(false);
   const svgRef = useRef<SVGSVGElement>(null);
   const idRef = useRef(1000);

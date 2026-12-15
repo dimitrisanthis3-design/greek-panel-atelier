@@ -1,7 +1,18 @@
 import { RectangleHorizontal, RectangleVertical } from "lucide-react";
+import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 export type PrintOrientation = "portrait" | "landscape";
+
+/**
+ * Ανεξάρτητο state προσανατολισμού εκτύπωσης ανά φύλλο/component (default: Κατακόρυφα).
+ * Κάθε φύλλο κρατά τη δική του επιλογή, ώστε κανένα έγγραφο να μην κληρονομεί
+ * κατά λάθος τον προσανατολισμό ενός άλλου.
+ */
+export function usePrintOrientation(initial: PrintOrientation = "portrait") {
+  const [orientation, setOrientation] = useState<PrintOrientation>(initial);
+  return { orientation, setOrientation };
+}
 
 /**
  * Δυναμικός κανόνας @page για εκτύπωση/PDF: ρυθμίζει δυναμικά τον προσανατολισμό

@@ -1,3 +1,8 @@
+import {
+  PrintOrientationStyle,
+  PrintOrientationToggle,
+  usePrintOrientation,
+} from "@/components/panel/print-orientation";
 import { resolveKatagrafiData, summarizeKatagrafi } from "@/lib/katagrafi";
 import { supplyDisplayLabel } from "@/lib/yde-helpers";
 import type { PanelConfig } from "@/lib/panel";
@@ -74,6 +79,7 @@ export function YdeDeclarationDocument({
   installer: Installer;
 }) {
   const y = cfg.yde;
+  const { orientation, setOrientation } = usePrintOrientation();
   const katSummary = summarizeKatagrafi(resolveKatagrafiData(cfg));
   const useInfo = installationUseInfo(y.installCategory);
   const recheckCat = useInfo?.category ?? "A";
@@ -87,6 +93,10 @@ export function YdeDeclarationDocument({
 
   return (
     <section className="protocol-page mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white px-[10mm] py-[8mm] font-[Arial,Helvetica,sans-serif] text-[8.5pt] leading-snug text-black shadow-sheet">
+      <PrintOrientationStyle orientation={orientation} />
+      <div className="mb-2 flex justify-end print:hidden">
+        <PrintOrientationToggle value={orientation} onChange={setOrientation} />
+      </div>
       <div className="mb-2 border border-black p-2 text-center">
         <p className="text-[11pt] font-bold">ΥΠΕΥΘΥΝΗ ΔΗΛΩΣΗ ΗΛΕΚΤΡΟΛΟΓΟΥ ΕΓΚΑΤΑΣΤΑΤΗ (Υ.Δ.Ε.)</p>
         <p className="text-[7.5pt]">

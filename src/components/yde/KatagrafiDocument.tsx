@@ -1,6 +1,11 @@
 import { Loader2, Sparkles } from "lucide-react";
 import { useRef, useState, type ChangeEvent } from "react";
 import { toast } from "sonner";
+import {
+  PrintOrientationStyle,
+  PrintOrientationToggle,
+  usePrintOrientation,
+} from "@/components/panel/print-orientation";
 import { resolveKatagrafiData, type KatagrafiData, type KatagrafiRowKey } from "@/lib/katagrafi";
 import type { PanelConfig } from "@/lib/panel";
 import { stampLines } from "@/lib/protocol";
@@ -269,6 +274,7 @@ export function KatagrafiDocument({
 }: KatagrafiDocumentProps) {
   const data = resolveKatagrafiData(cfg);
   const y = cfg.yde;
+  const { orientation, setOrientation } = usePrintOrientation();
   const useInfo = installationUseInfo(y.installCategory);
   const categoryLetter = useInfo?.category ?? "A";
   const categoryLabel = INSTALLATION_USE_CATEGORIES[categoryLetter].label;
@@ -496,6 +502,7 @@ export function KatagrafiDocument({
 
   return (
     <section className="protocol-page mx-auto flex w-[210mm] max-w-[210mm] flex-col bg-white p-[4mm] font-[Arial,sans-serif] text-[8.5px] leading-tight text-black shadow-none print:m-0 print:h-[277mm] print:max-h-[277mm] print:min-h-0 print:w-full print:max-w-none print:p-0 print:shadow-none print:break-inside-avoid print:page-break-inside-avoid print:overflow-hidden">
+      <PrintOrientationStyle orientation={orientation} />
       {/* 1. Επίσημος Τίτλος & ένδειξη σελίδας ακριβώς όπως στο πρότυπο Word */}
       <div className="mb-1 flex items-baseline justify-between text-black">
         <h1 className="text-[11px] font-bold tracking-tight">
@@ -556,6 +563,11 @@ export function KatagrafiDocument({
           >
             + Στήλη
           </button>
+          <PrintOrientationToggle
+            value={orientation}
+            onChange={setOrientation}
+            className="h-6 text-[7.5px]"
+          />
         </div>
       </div>
 

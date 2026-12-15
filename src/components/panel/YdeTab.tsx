@@ -737,6 +737,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
           onEarthTypeChange={(earthType) => setYde({ earthType })}
           onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
           onConclusionChange={(conclusion) => setYde({ conclusion })}
+          onNextCheckChange={(nextCheck) => setYde({ nextCheck })}
         />
       </section>
 
@@ -1307,6 +1308,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
             onEarthTypeChange={(earthType) => setYde({ earthType })}
             onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
             onConclusionChange={(conclusion) => setYde({ conclusion })}
+            onNextCheckChange={(nextCheck) => setYde({ nextCheck })}
           />
         )}
         {folderPreview === "katagrafi" && (
@@ -1589,6 +1591,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
               onEarthTypeChange={(earthType) => setYde({ earthType })}
               onLabelAffixedChange={(labelAffixed) => setYde({ labelAffixed })}
               onConclusionChange={(conclusion) => setYde({ conclusion })}
+              onNextCheckChange={(nextCheck) => setYde({ nextCheck })}
             />
           </div>
           <div className="diagram-page" style={{ pageBreakAfter: "always", breakAfter: "page" }}>
