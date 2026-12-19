@@ -77,7 +77,7 @@ function ToggleBox({
   return (
     <button
       type="button"
-      className="protocol-mark inline-flex h-[1.1em] min-w-[1.1em] cursor-pointer items-center justify-center border-0 bg-transparent p-0 align-middle font-normal leading-none text-[#000] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#000] print:appearance-none"
+      className="protocol-mark inline-flex h-[1.1em] min-w-[1.1em] cursor-pointer touch-manipulation select-none items-center justify-center border-0 bg-transparent p-0 align-middle font-normal leading-none text-[#000] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#000] print:appearance-none"
       aria-label={label}
       aria-pressed={checked}
       title={`${label}: ${checked ? "επιλεγμένο" : "μη επιλεγμένο"}`}
@@ -118,7 +118,7 @@ function CheckChoices({
           <button
             key={opt.key}
             type="button"
-            className={`protocol-choice protocol-mark inline-flex cursor-pointer items-center gap-[1px] border-0 bg-transparent p-0 leading-none text-[#000] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#000] ${
+            className={`protocol-choice protocol-mark inline-flex cursor-pointer touch-manipulation select-none items-center gap-[1px] border-0 bg-transparent p-0 leading-none text-[#000] focus-visible:outline focus-visible:outline-1 focus-visible:outline-[#000] ${
               active ? "font-bold" : "font-normal"
             }`}
             aria-label={`${check.id} ${opt.shortLabel} (${CHECK_RESULT_LABELS[opt.key]})`}
@@ -175,7 +175,7 @@ function EditableCellInput({
       aria-label={ariaLabel}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`h-full w-full min-w-0 border-0 bg-transparent px-[1px] py-0 text-center font-[Arial,Helvetica,sans-serif] text-[7pt] leading-tight text-[#000] outline-none focus:bg-[#f2f2f2] print:bg-transparent ${className}`}
+      className={`protocol-field h-full w-full min-w-0 border-0 px-[1px] py-0 text-center font-[Arial,Helvetica,sans-serif] text-[7pt] leading-tight text-[#000] outline-none ${className}`}
     />
   );
 }
@@ -213,7 +213,7 @@ function EditableCellTextarea({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onInput={resize}
-      className={`block resize-none overflow-hidden border-0 bg-transparent p-0 font-[Arial,Helvetica,sans-serif] text-[8pt] leading-tight text-[#000] outline-none focus:bg-[#f2f2f2] print:bg-transparent ${className}`}
+      className={`protocol-field block resize-none overflow-hidden border-0 p-0 font-[Arial,Helvetica,sans-serif] text-[8pt] leading-tight text-[#000] outline-none ${className}`}
     />
   );
 }
@@ -257,7 +257,7 @@ function Page({ children, page }: { children: ReactNode; page: number }) {
     <section className="protocol-page protokollo-sheet mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white p-[6mm] font-[Arial,Helvetica,sans-serif] text-[8.5pt] leading-tight text-[#000] shadow-sheet print:min-h-0 print:w-auto print:p-0 print:shadow-none">
       {page === 1 ? (
         <div className="mb-[2px] flex items-baseline justify-between gap-2 text-[#000]">
-          <span className="flex-1 text-center text-[9.5pt] font-bold">
+          <span className="flex-1 text-[9.5pt] font-bold">
             Πρωτόκολλο Ελέγχου Εσωτερικής Ηλεκτρικής Εγκατάστασης κατά ΕΛΟΤ HD 384
           </span>
           <span className="whitespace-nowrap text-[7.5pt] font-normal">Σελίδα 1 από 2</span>
@@ -305,7 +305,7 @@ function VisualChecksTable({
     <table className={`${TABLE_CLS} table-fixed border-t-0`}>
       <tbody>
         <tr>
-          <Td className="w-[21%] border-t-0 text-[9pt] font-bold">1. Οπτικός έλεγχος:</Td>
+          <Td className="w-[21%] border-t-0 align-middle text-[9pt] font-bold">1. Οπτικός έλεγχος:</Td>
           <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
             Συμμόρφωση
           </Td>
@@ -359,7 +359,7 @@ function TestChecksTable({
     <table className={`${TABLE_CLS} table-fixed border-t-0`}>
       <tbody>
         <tr>
-          <Td className="w-[21%] border-t-0 text-[9pt] font-bold">2. Δοκιμές:</Td>
+          <Td className="w-[21%] border-t-0 align-middle text-[9pt] font-bold">2. Δοκιμές:</Td>
           <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
             Συμμόρφωση
           </Td>
@@ -696,6 +696,29 @@ export function ProtocolDocument({
           border: 1px solid #000 !important;
           border-collapse: collapse;
         }
+        /* Οθόνη: τα συμπληρώσιμα πεδία φαίνονται με διακριτικό υπόβαθρο ώστε να είναι
+           προφανές ποια κελιά συμπληρώνονται (υπολογιστής & tablet). */
+        .protokollo-sheet .protocol-field {
+          background-color: #eef3ff;
+          border-radius: 2px;
+          transition: background-color 120ms ease;
+        }
+        .protokollo-sheet .protocol-field:hover {
+          background-color: #e2ebff;
+        }
+        .protokollo-sheet .protocol-field:focus {
+          background-color: #d7e5ff;
+        }
+        .protokollo-sheet button.protocol-mark {
+          border-radius: 2px;
+          transition: background-color 120ms ease;
+        }
+        @media screen {
+          .protokollo-sheet button.protocol-mark:hover,
+          .protokollo-sheet button.protocol-mark:focus-visible {
+            background-color: #e2ebff;
+          }
+        }
         @media print {
           /* Τα επεξεργάσιμα κελιά τυπώνονται σαν καθαρό χαρτί: χωρίς περίγραμμα ή φόντο. */
           .protokollo-sheet input,
@@ -713,6 +736,10 @@ export function ProtocolDocument({
           /* Στην εκτύπωση τυπώνεται μόνο η επιλεγμένη επιλογή (ΝΑΙ / ΟΧΙ / Δ.Α.). */
           .protokollo-sheet .protocol-choice[aria-pressed="false"] {
             display: none !important;
+          }
+          /* Τα συμπληρώσιμα πεδία δεν έχουν φόντο στην εκτύπωση (καθαρό χαρτί). */
+          .protokollo-sheet .protocol-field {
+            background-color: transparent !important;
           }
         }
       `}</style>
@@ -798,7 +825,7 @@ export function ProtocolDocument({
                 <div className="mt-3 min-h-[1.2em] text-[9pt] font-bold">{i.name.trim()}</div>
               </Td>
 
-              <Td className="align-bottom text-[7.5pt] leading-[1.35]">
+              <Td className="align-top text-[7.5pt] leading-[1.35]">
                 <div>Αριθμός Αδείας {i.licenseNo.trim()}</div>
                 <div>Βεβ. Αναγγελίας {i.announcementNo.trim()}</div>
                 <div>
@@ -866,7 +893,7 @@ export function ProtocolDocument({
         <table className={`${TABLE_CLS} table-fixed border-t-0`}>
           <tbody>
             <tr>
-              <Td className="w-[21%] border-t-0 text-[9pt] font-bold">3. Μετρήσεις:</Td>
+              <Td className="w-[21%] border-t-0 align-middle text-[9pt] font-bold">3. Μετρήσεις:</Td>
               <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
                 Συμμόρφωση
               </Td>
