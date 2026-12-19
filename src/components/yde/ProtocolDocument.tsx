@@ -305,7 +305,7 @@ function VisualChecksTable({
     <table className={`${TABLE_CLS} table-fixed border-t-0`}>
       <tbody>
         <tr>
-          <Td className="w-[21%] border-t-0 align-middle text-[9pt] font-bold">1. Οπτικός έλεγχος:</Td>
+          <Td className="w-[21%] border-t-0 align-middle text-[10.5pt] font-bold">1. Οπτικός έλεγχος:</Td>
           <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
             Συμμόρφωση
           </Td>
@@ -359,7 +359,7 @@ function TestChecksTable({
     <table className={`${TABLE_CLS} table-fixed border-t-0`}>
       <tbody>
         <tr>
-          <Td className="w-[21%] border-t-0 align-middle text-[9pt] font-bold">2. Δοκιμές:</Td>
+          <Td className="w-[21%] border-t-0 align-middle text-[10.5pt] font-bold">2. Δοκιμές:</Td>
           <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
             Συμμόρφωση
           </Td>
@@ -893,7 +893,7 @@ export function ProtocolDocument({
         <table className={`${TABLE_CLS} table-fixed border-t-0`}>
           <tbody>
             <tr>
-              <Td className="w-[21%] border-t-0 align-middle text-[9pt] font-bold">3. Μετρήσεις:</Td>
+              <Td className="w-[21%] border-t-0 align-middle text-[10.5pt] font-bold">3. Μετρήσεις:</Td>
               <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
                 Συμμόρφωση
               </Td>
