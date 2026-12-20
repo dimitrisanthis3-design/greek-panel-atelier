@@ -153,7 +153,7 @@ function prefillMeasurements(cfg: PanelConfig): PanelConfig {
 
 function InfoBanner({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2 rounded-md border border-electric/30 bg-electric-soft/50 px-4 py-2.5 text-sm">
+    <div className="flex items-center gap-2 rounded-md border border-electric/30 bg-electric-soft/50 px-4 py-2.5 text-sm print:hidden">
       <CheckCircle2 className="h-4 w-4 shrink-0 text-electric-ink" />
       <span>{children}</span>
     </div>
@@ -747,7 +747,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
       </InfoBanner>
 
       {/* Visual checks */}
-      <section className="rounded-lg border border-border bg-card p-5 shadow-xs">
+      <section className="rounded-lg border border-border bg-card p-5 shadow-xs print:hidden">
         <h3 className="mb-1 text-sm font-semibold tracking-tight">1. Οπτικός έλεγχος</h3>
         <p className="mb-4 text-xs text-muted-foreground">
           Προσυμπληρωμένο με «Συμμόρφωση» (Ναι) για όλα τα σημεία.
@@ -800,7 +800,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
       </section>
 
       {/* Circuit measurements */}
-      <section className="rounded-lg border border-border bg-card p-5 shadow-xs">
+      <section className="rounded-lg border border-border bg-card p-5 shadow-xs print:hidden">
         <h3 className="mb-1 text-sm font-semibold tracking-tight">3. Μετρήσεις ανά κύκλωμα</h3>
         <p className="mb-4 text-xs text-muted-foreground">
           Προσυμπληρωμένο: R<sub>iso</sub> &gt; 100 MΩ, I<sub>mess</sub> &lt; 30 mA, U = 230V.
@@ -938,7 +938,7 @@ export function YdeTab({ cfg, onChange, installer, view }: Props) {
       </section>
 
       {/* Remarks & recommendations */}
-      <section className="rounded-lg border border-border bg-card p-5 shadow-xs">
+      <section className="rounded-lg border border-border bg-card p-5 shadow-xs print:hidden">
         <h3 className="mb-4 text-sm font-semibold tracking-tight">Παρατηρήσεις &amp; Συστάσεις</h3>
         <div className="space-y-4">
           <Field label="Γενικές παρατηρήσεις" htmlFor="remarks">
