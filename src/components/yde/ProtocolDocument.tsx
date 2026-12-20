@@ -28,6 +28,8 @@ export const BOX_OFF = "☐";
 const OFFICIAL_TOTAL_CIRCUIT_ROWS = 36;
 const CELL_CLS = "border border-[#000] px-[4px] py-[2px] align-top text-[#000]";
 const TABLE_CLS = "protocol-table w-full border-collapse border border-[#000] text-[#000]";
+const SECTION_BAR_CLS = "bg-[#f2f2f2] px-[5px] py-[2px] align-middle text-[9pt] font-bold text-[#000]";
+const SUBHEAD_CLS = "bg-[#fafafa] px-[4px] py-[1.5px] align-middle text-[5.5pt] font-bold text-[#000]";
 
 /** Τοποθεσία έδρας ηλεκτρολόγου: τελευταίο τμήμα της διεύθυνσης μετά το κόμμα. */
 function installerSeat(address: string): string {
@@ -252,18 +254,33 @@ function FitText({
   );
 }
 
-function Page({ children, page }: { children: ReactNode; page: number }) {
+function Page({
+  children,
+  page,
+  protocolNo = "",
+}: {
+  children: ReactNode;
+  page: number;
+  protocolNo?: string;
+}) {
+  const no = protocolNo.trim();
   return (
     <section className="protocol-page protokollo-sheet mx-auto flex min-h-[297mm] w-[210mm] flex-col bg-white p-[6mm] font-[Arial,Helvetica,sans-serif] text-[8.5pt] leading-tight text-[#000] shadow-sheet print:min-h-0 print:w-auto print:p-0 print:shadow-none">
       {page === 1 ? (
-        <div className="mb-[2px] flex items-baseline justify-between gap-2 text-[#000]">
+        <div className="mb-[3px] flex items-baseline justify-between gap-2 text-[#000]">
           <span className="flex-1 text-[9.5pt] font-bold">
             Πρωτόκολλο Ελέγχου Εσωτερικής Ηλεκτρικής Εγκατάστασης κατά ΕΛΟΤ HD 384
           </span>
           <span className="whitespace-nowrap text-[7.5pt] font-normal">Σελίδα 1 από 2</span>
         </div>
       ) : (
-        <div className="mb-[2px] text-right text-[7.5pt] text-[#000]">Σελίδα 2 από 2</div>
+        <div className="mb-[3px] flex items-baseline justify-between gap-2 text-[#000]">
+          <span className="text-[7.5pt] font-bold">
+            Πρωτόκολλο Ελέγχου ΕΛΟΤ HD 384
+            {no ? <span className="font-normal"> — Νο. {no}</span> : null}
+          </span>
+          <span className="whitespace-nowrap text-[7.5pt] font-normal">Σελίδα 2 από 2</span>
+        </div>
       )}
       <div className="min-h-0 flex-1">{children}</div>
     </section>
@@ -305,21 +322,20 @@ function VisualChecksTable({
     <table className={`${TABLE_CLS} table-fixed border-t-0`}>
       <tbody>
         <tr>
-          <Td className="w-[21%] border-t-0 align-middle text-[10.5pt] font-bold">1. Οπτικός έλεγχος:</Td>
-          <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
-            Συμμόρφωση
-          </Td>
-          <Td className="w-[21%] border-t-0" />
-          <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
-            Συμμόρφωση
-          </Td>
-          <Td className="w-[21%] border-t-0" />
-          <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
-            Συμμόρφωση
+          <Td colSpan={6} className={`border-t-0 ${SECTION_BAR_CLS}`}>
+            1. Οπτικός έλεγχος
           </Td>
         </tr>
+        <tr>
+          <Td className={`w-[21%] ${SUBHEAD_CLS}`}>Σημείο ελέγχου</Td>
+          <Td className={`w-[12.33%] text-center ${SUBHEAD_CLS}`}>Συμμόρφωση</Td>
+          <Td className={`w-[21%] ${SUBHEAD_CLS}`}>Σημείο ελέγχου</Td>
+          <Td className={`w-[12.33%] text-center ${SUBHEAD_CLS}`}>Συμμόρφωση</Td>
+          <Td className={`w-[21%] ${SUBHEAD_CLS}`}>Σημείο ελέγχου</Td>
+          <Td className={`w-[12.33%] text-center ${SUBHEAD_CLS}`}>Συμμόρφωση</Td>
+        </tr>
         {Array.from({ length: 4 }, (_, rowIdx) => (
-          <tr key={rowIdx} className="min-h-[5.2mm]">
+          <tr key={rowIdx} className="min-h-[5.4mm]">
             {columns.map((col, colIdx) => (
               <CheckPairCells
                 key={col[rowIdx]?.id ?? `v-${colIdx}-${rowIdx}`}
@@ -330,9 +346,9 @@ function VisualChecksTable({
           </tr>
         ))}
         <tr>
-          <Td colSpan={6} className="min-h-[11mm] py-[2px] text-[8.5pt]">
-            <div className="flex items-start gap-1">
-              <span className="whitespace-nowrap">Παρατηρήσεις:</span>
+          <Td colSpan={6} className="py-[2px] text-[8pt]">
+            <div className="flex min-h-[7mm] items-start gap-1">
+              <span className="whitespace-nowrap font-bold">Παρατηρήσεις:</span>
               <EditableCellTextarea
                 ariaLabel="Παρατηρήσεις οπτικού ελέγχου"
                 value={remarks}
@@ -359,21 +375,20 @@ function TestChecksTable({
     <table className={`${TABLE_CLS} table-fixed border-t-0`}>
       <tbody>
         <tr>
-          <Td className="w-[21%] border-t-0 align-middle text-[10.5pt] font-bold">2. Δοκιμές:</Td>
-          <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
-            Συμμόρφωση
-          </Td>
-          <Td className="w-[21%] border-t-0" />
-          <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
-            Συμμόρφωση
-          </Td>
-          <Td className="w-[21%] border-t-0" />
-          <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
-            Συμμόρφωση
+          <Td colSpan={6} className={`border-t-0 ${SECTION_BAR_CLS}`}>
+            2. Δοκιμές
           </Td>
         </tr>
+        <tr>
+          <Td className={`w-[21%] ${SUBHEAD_CLS}`}>Σημείο ελέγχου</Td>
+          <Td className={`w-[12.33%] text-center ${SUBHEAD_CLS}`}>Συμμόρφωση</Td>
+          <Td className={`w-[21%] ${SUBHEAD_CLS}`}>Σημείο ελέγχου</Td>
+          <Td className={`w-[12.33%] text-center ${SUBHEAD_CLS}`}>Συμμόρφωση</Td>
+          <Td className={`w-[21%] ${SUBHEAD_CLS}`}>Σημείο ελέγχου</Td>
+          <Td className={`w-[12.33%] text-center ${SUBHEAD_CLS}`}>Συμμόρφωση</Td>
+        </tr>
         {Array.from({ length: 2 }, (_, rowIdx) => (
-          <tr key={rowIdx} className="min-h-[5.2mm]">
+          <tr key={rowIdx} className="min-h-[5.4mm]">
             {columns.map((col, colIdx) => (
               <CheckPairCells
                 key={col[rowIdx]?.id ?? `t-${colIdx}-${rowIdx}`}
@@ -391,7 +406,7 @@ function TestChecksTable({
 function CircuitTableHead({ detailed }: { detailed?: boolean }) {
   const vertical = "[writing-mode:vertical-rl] rotate-180 mx-auto leading-[1.05]";
   return (
-    <thead className="text-center text-[6pt] leading-[1.1] text-[#000]">
+    <thead className="bg-[#f2f2f2] text-center text-[6pt] leading-[1.1] text-[#000]">
       <tr>
         <Td rowSpan={2} className="w-[4%] align-middle">
           <span className={vertical}>Αρ. Ηλεκτρικού Κυκλώματος</span>
@@ -617,7 +632,7 @@ export function ProtocolDocument({
     const conductorsStr = row.conductors > 0 ? String(row.conductors) : "";
     const ampsStr = row.amps > 0 ? String(row.amps) : "";
     return (
-      <tr key={row.id} className="h-[4.2mm] text-center text-[7pt]">
+      <tr key={row.id} className="h-[4.2mm] text-center text-[7pt] even:bg-[#fafafa]">
         <Td className="py-0 align-middle">{row.no}</Td>
         <Td className="py-0 text-left align-middle">{row.use}</Td>
         <Td className="py-0 align-middle">{row.cableType}</Td>
@@ -744,8 +759,11 @@ export function ProtocolDocument({
         }
       `}</style>
 
+      {/* ==================== ΣΕΛΙΔΕΣ ΠΡΩΤΟΚΟΛΛΟΥ (οριζόντια κύλιση σε κινητό) ==================== */}
+      <div className="w-full overflow-x-auto pb-2 print:overflow-visible print:pb-0">
+        <div className="min-w-[210mm] space-y-6 print:min-w-0 print:space-y-0">
       {/* ==================== ΣΕΛΙΔΑ 1 ==================== */}
-      <Page page={1}>
+      <Page page={1} protocolNo={doc.protocolNo}>
         {/* Πλαίσιο 1: Στοιχεία Πρωτοκόλλου, Ιδιοκτήτη, Παροχής, Εγκαταστάτη */}
         <table className={`${TABLE_CLS} table-fixed`}>
           <tbody>
@@ -753,8 +771,8 @@ export function ProtocolDocument({
               <Td className="w-[33%] bg-[#f2f2f2] print:bg-[#f2f2f2]">
                 {/* Μονογραμμική στοίχιση σε όλο το πλάτος του κελιού: "Πρωτόκολλο ελέγχου Νο. ..." */}
                 <div className="flex w-full flex-wrap items-baseline gap-x-1 leading-tight">
-                  <span className="whitespace-nowrap text-[9px] font-bold">Πρωτόκολλο ελέγχου Νο.</span>
-                  <span className="text-[11px] font-bold">{doc.protocolNo.trim() || "—"}</span>
+                  <span className="whitespace-nowrap text-[7pt] font-bold">Πρωτόκολλο ελέγχου Νο.</span>
+                  <span className="text-[8.5pt] font-bold">{doc.protocolNo.trim() || "—"}</span>
                 </div>
                 <FitText
                   text="με βάση την κείμενη νομοθεσία"
@@ -765,14 +783,19 @@ export function ProtocolDocument({
               </Td>
               <Td className="w-[37%] text-center">
                 <div className="text-[8.5pt] font-bold">
-                  Ιδιοκτήτης{" "}
-                  {box(doc.ownerRole === "owner", "Ιδιοκτήτης", () =>
-                    onOwnerRoleChange(doc.ownerRole === "owner" ? "none" : "owner"),
-                  )}{" "}
-                  &nbsp;&nbsp; Καταναλωτής{" "}
-                  {box(doc.ownerRole === "consumer", "Καταναλωτής", () =>
-                    onOwnerRoleChange(doc.ownerRole === "consumer" ? "none" : "consumer"),
-                  )}
+                  <span className="whitespace-nowrap">
+                    Ιδιοκτήτης{" "}
+                    {box(doc.ownerRole === "owner", "Ιδιοκτήτης", () =>
+                      onOwnerRoleChange(doc.ownerRole === "owner" ? "none" : "owner"),
+                    )}
+                  </span>{" "}
+                  &nbsp;&nbsp;{" "}
+                  <span className="whitespace-nowrap">
+                    Καταναλωτής{" "}
+                    {box(doc.ownerRole === "consumer", "Καταναλωτής", () =>
+                      onOwnerRoleChange(doc.ownerRole === "consumer" ? "none" : "consumer"),
+                    )}
+                  </span>
                 </div>
                 <div className="mt-1 min-h-[1.2em] text-[8.5pt] font-bold">{doc.owner.trim()}</div>
               </Td>
@@ -889,16 +912,15 @@ export function ProtocolDocument({
         />
         <TestChecksTable checks={doc.testChecks} onCheckChange={onCheckChange} />
 
-        {/* Πλαίσιο 3: 3. Μετρήσεις & Γείωση */}
+        {/* Πλαίσιο 3: 3. Πρωτόκολλο Ελέγχου & Γείωση */}
         <table className={`${TABLE_CLS} table-fixed border-t-0`}>
           <tbody>
             <tr>
-              <Td className="w-[21%] border-t-0 align-middle text-[10.5pt] font-bold">3. Μετρήσεις:</Td>
-              <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
-                Συμμόρφωση
+              <Td colSpan={2} className={`w-[33.33%] border-t-0 ${SECTION_BAR_CLS}`}>
+                3. Πρωτόκολλο Ελέγχου
               </Td>
-              <Td rowSpan={2} className="w-[66.67%] border-t-0 text-[7.5pt]">
-                <div className="flex items-start gap-1">
+              <Td rowSpan={3} className="w-[66.67%] border-t-0 text-[7.5pt]">
+                <div className="flex min-h-[8.5mm] items-start gap-1">
                   <b className="whitespace-nowrap">Παρατηρήσεις:</b>
                   <EditableCellTextarea
                     ariaLabel="Παρατηρήσεις μετρήσεων"
@@ -910,10 +932,14 @@ export function ProtocolDocument({
               </Td>
             </tr>
             <tr>
-              <Td className="align-middle text-[7pt]">
+              <Td className={`w-[21%] ${SUBHEAD_CLS}`}>Σημείο ελέγχου</Td>
+              <Td className={`w-[12.33%] text-center ${SUBHEAD_CLS}`}>Συμμόρφωση</Td>
+            </tr>
+            <tr>
+              <Td className="w-[21%] align-middle text-[7pt] leading-[1.15]">
                 3.1 Συνέχεια αγωγών γείωσης <span className="text-[5.5pt]">(άρθρο 612.2)</span>
               </Td>
-              <Td className="text-center align-middle">
+              <Td className="w-[12.33%] text-center align-middle">
                 {doc.measureChecks[0] ? (
                   <CheckChoices check={doc.measureChecks[0]} onCheckChange={onCheckChange} />
                 ) : null}
@@ -921,20 +947,20 @@ export function ProtocolDocument({
             </tr>
             <tr>
               <Td colSpan={2} rowSpan={2} className="align-top text-[7pt]">
-                <div>3.5. Αντίσταση ηλεκτροδίου γείωσης</div>
+                <div className="font-bold">3.5. Αντίσταση ηλεκτροδίου γείωσης</div>
                 <div className="text-[5.5pt]">(παράγραφος 612.6.2 &amp; παράρτημα Π.61-Γ)</div>
                 <div className="mt-1 flex items-center justify-end gap-1 text-[9pt]">
                   <EditableCellInput
                     ariaLabel="Αντίσταση ηλεκτροδίου γείωσης (Ω)"
                     value={readEditable("earthOhms", doc.earthOhms)}
                     onChange={(v) => writeEditable("earthOhms", doc.earthOhms, v)}
-                    className="w-16 text-right text-[9pt]"
+                    className="w-16 text-right text-[9pt] font-bold"
                   />
                   <span>Ω</span>
                 </div>
               </Td>
-              <Td className="py-[2px] text-[7.5pt]">
-                <span className="mr-2">Είδος γείωσης:</span>
+              <Td className="py-[2.5px] text-[7.5pt]">
+                <span className="mr-2 font-bold">Είδος γείωσης:</span>
                 {doc.earthTypes.map((earth) => (
                   <span key={earth.key} className="mr-3 whitespace-nowrap">
                     {earth.label}{" "}
@@ -946,7 +972,9 @@ export function ProtocolDocument({
               </Td>
             </tr>
             <tr>
-              <Td className="py-[2px] text-[7pt]">Μέθοδος μέτρησης: {doc.earthMethod.trim()}</Td>
+              <Td className="py-[2.5px] text-[7pt]">
+                <b>Μέθοδος μέτρησης:</b> {doc.earthMethod.trim()}
+              </Td>
             </tr>
           </tbody>
         </table>
@@ -956,14 +984,14 @@ export function ProtocolDocument({
           <CircuitTableHead detailed />
           <tbody>
             <tr>
-              <Td colSpan={14} className="py-[2px] text-[7.5pt]">
+              <Td colSpan={14} className="bg-[#fafafa] py-[2px] text-[7.5pt] italic">
                 Συμπληρώνεται σε επόμενη/ες σελίδα/ες του παρόντος πρωτοκόλλου ελέγχου.
               </Td>
             </tr>
             <tr>
-              <Td colSpan={14} className="min-h-[9mm] py-[2px] text-[8pt]">
-                <div className="flex items-start gap-1">
-                  <span className="whitespace-nowrap">Παρατηρήσεις :</span>
+              <Td colSpan={14} className="py-[2px] text-[8pt]">
+                <div className="flex min-h-[6.5mm] items-start gap-1">
+                  <span className="whitespace-nowrap font-bold">Παρατηρήσεις:</span>
                   <EditableCellTextarea
                     ariaLabel="Παρατηρήσεις ελέγχου"
                     value={readEditable("remarks", doc.remarks)}
@@ -978,8 +1006,8 @@ export function ProtocolDocument({
 
         <table className={`${TABLE_CLS} table-fixed border-t-0 text-center text-[7pt]`}>
           <tbody>
-            <tr>
-              <Td rowSpan={2} className="w-[16%] border-t-0 align-middle text-[7.5pt]">
+            <tr className="bg-[#f2f2f2] font-bold">
+              <Td rowSpan={2} className="w-[16%] border-t-0 bg-[#f2f2f2] align-middle text-[7.5pt] font-bold">
                 Χρησιμοποιηθέντα όργανα μετρήσεων
               </Td>
               <Td className="w-[14%] border-t-0">Όργανο</Td>
@@ -1039,10 +1067,12 @@ export function ProtocolDocument({
         <table className={`${TABLE_CLS} table-fixed border-t-0 text-[7.5pt]`}>
           <tbody>
             <tr>
-              <Td className="min-h-[17mm] border-t-0 py-[2px]">
-                <b>Συστάσεις και υποδείξεις για αναβάθμιση του επιπέδου ασφάλειας της ΕΗΕ</b>{" "}
-                <i>( δεν αφορά σε μη συμμορφώσεις ):</i>{" "}
-                {doc.recommendations.trim() ? <span>{doc.recommendations}</span> : null}
+              <Td className="border-t-0 py-[2px]">
+                <div className="min-h-[10mm]">
+                  <b>Συστάσεις και υποδείξεις για αναβάθμιση του επιπέδου ασφάλειας της ΕΗΕ</b>{" "}
+                  <i>( δεν αφορά σε μη συμμορφώσεις ):</i>{" "}
+                  {doc.recommendations.trim() ? <span>{doc.recommendations}</span> : null}
+                </div>
               </Td>
             </tr>
           </tbody>
@@ -1052,7 +1082,7 @@ export function ProtocolDocument({
         <table className={`${TABLE_CLS} table-fixed border-t-0 text-[6.8pt]`}>
           <tbody>
             <tr>
-              <Td className="w-[35%] border-t-0 leading-[1.2]">
+              <Td className="w-[35%] border-t-0 leading-[1.25]">
                 <div className="font-bold underline">Π Ρ Ο Σ Ο Χ Η :</div>
                 <div>
                   Τυχόν μη συμμορφώσεις που αφορούν στα ως άνω πεδία 1, 2 και 3 και διαπιστώθηκαν
@@ -1060,7 +1090,7 @@ export function ProtocolDocument({
                   πριν την υποβολή του παρόντος.
                 </div>
               </Td>
-              <Td className="w-[34%] border-t-0 align-middle leading-[1.2]">
+              <Td className="w-[34%] border-t-0 align-middle leading-[1.25]">
                 Επικόλληση ετικέτας ελέγχου στον κεντρικό πίνακα διανομής με αναγραφή της
                 ημερομηνίας ελέγχου και της ημερομηνίας του επόμενου τακτικού επανελέγχου{" "}
                 {box(doc.labelAffixed, "Επικόλληση ετικέτας ελέγχου", () =>
@@ -1089,18 +1119,22 @@ export function ProtocolDocument({
         <table className={`${TABLE_CLS} table-fixed border-t-0 text-[7.5pt]`}>
           <tbody>
             <tr>
-              <Td colSpan={2} className="border-t-0 py-[3px] font-bold">
+              <Td colSpan={2} className="border-t-0 bg-[#fafafa] py-[3px] font-bold">
                 Από τον διενεργηθέντα έλεγχο προκύπτει ότι η περιγραφόμενη ΕΗΕ, κατά τον χρόνο
                 ελέγχου, {conclusionText} στις απαιτήσεις της κείμενης νομοθεσίας
                 {" — "}
-                ΑΣΦΑΛΗΣ{" "}
-                {box(safeChecked, "Συμπέρασμα: Ασφαλής", () =>
-                  onConclusionChange(safeChecked ? "none" : "safe"),
-                )}{" "}
-                ΜΗ ΑΣΦΑΛΗΣ{" "}
-                {box(unsafeChecked, "Συμπέρασμα: Μη ασφαλής", () =>
-                  onConclusionChange(unsafeChecked ? "none" : "unsafe"),
-                )}
+                <span className="whitespace-nowrap">
+                  ΑΣΦΑΛΗΣ{" "}
+                  {box(safeChecked, "Συμπέρασμα: Ασφαλής", () =>
+                    onConclusionChange(safeChecked ? "none" : "safe"),
+                  )}
+                </span>{" "}
+                <span className="whitespace-nowrap">
+                  ΜΗ ΑΣΦΑΛΗΣ{" "}
+                  {box(unsafeChecked, "Συμπέρασμα: Μη ασφαλής", () =>
+                    onConclusionChange(unsafeChecked ? "none" : "unsafe"),
+                  )}
+                </span>
               </Td>
             </tr>
             <tr className="h-[34mm]">
@@ -1128,12 +1162,12 @@ export function ProtocolDocument({
       </Page>
 
       {/* ==================== ΣΕΛΙΔΑ 2 ==================== */}
-      <Page page={2}>
+      <Page page={2} protocolNo={doc.protocolNo}>
         <table className={`${TABLE_CLS} table-fixed`}>
           <CircuitTableHead />
           <tbody className="text-center text-[7pt]">
             {/* Γραμμή παροχής / ΠΙΝΑΚΑΣ */}
-            <tr className="h-[4.6mm]">
+            <tr className="h-[4.6mm] bg-[#f2f2f2] font-bold">
               <Td className="py-0 align-middle" />
               <Td className="py-0 text-left align-middle font-bold">ΠΙΝΑΚΑΣ</Td>
               <Td className="py-0 align-middle">{doc.feed.cableType}</Td>
@@ -1201,7 +1235,7 @@ export function ProtocolDocument({
             {Array.from({ length: blankRowCount }, (_, idx) => {
               const rowKey = `blank-${idx}`;
               return (
-                <tr key={rowKey} className="h-[4.2mm] text-center text-[7pt]">
+                <tr key={rowKey} className="h-[4.2mm] text-center text-[7pt] even:bg-[#fafafa]">
                   <Td className="py-0 align-middle" />
                   <Td className="p-0 text-left align-middle">
                     <EditableCellInput
@@ -1327,6 +1361,8 @@ export function ProtocolDocument({
           </tbody>
         </table>
       </Page>
+        </div>
+      </div>
     </div>
   );
 }

@@ -454,7 +454,7 @@ function buildProtocolChildren(doc: ProtocolDoc): (Paragraph | Table)[] {
       new TableRow({
         children: [
           headerCell("Α/Α", { widthPct: 10 }),
-          headerCell("1. Οπτικός έλεγχος & 2. Δοκιμές & 3. Μετρήσεις", { widthPct: 65 }),
+          headerCell("1. Οπτικός έλεγχος & 2. Δοκιμές & 3. Πρωτόκολλο Ελέγχου", { widthPct: 65 }),
           headerCell("Αποτέλεσμα", { widthPct: 25 }),
         ],
       }),

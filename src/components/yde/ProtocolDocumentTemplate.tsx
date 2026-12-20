@@ -733,11 +733,11 @@ export function ProtocolDocumentTemplate({
         />
         <TestChecksTable checks={doc.testChecks} onCheckChange={onCheckChange} />
 
-        {/* Πλαίσιο 3: 3. Μετρήσεις & γείωση */}
+        {/* Πλαίσιο 3: 3. Πρωτόκολλο Ελέγχου & γείωση */}
         <table className={`${TABLE_CLS} table-fixed border-t-0`}>
           <tbody>
             <tr>
-              <Td className="w-[21%] border-t-0 text-[9pt] font-bold">3. Μετρήσεις:</Td>
+              <Td className="w-[21%] border-t-0 text-[9pt] font-bold">3. Πρωτόκολλο Ελέγχου</Td>
               <Td className="w-[12.33%] border-t-0 text-center align-middle text-[5.5pt] font-bold">
                 Συμμόρφωση
               </Td>
